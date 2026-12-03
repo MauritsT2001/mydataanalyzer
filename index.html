@@ -291,7 +291,7 @@ const DEFAULT_PROFILE = {
   id: 'prof_default', name: 'Mijn BMW 340i', model: 'BMW 340i', engine: 'B58 Gen 1', turbo: 'Pure600',
   mods: ['Open downpipe', 'High-flow turbo inlet', 'Upgraded charge pipe', 'Ross Racing PCV Vented Kit', 'Ross Racing high-side hose', 'Upgraded intake hose'],
   fuel: 'Euro 98', software: 'MHD Custom Tune', map: 'Base Map van tuner',
-  transmission: 'ZF 8HP automaat', hpfpType: 'gen1', injLimit: 92,
+  transmission: 'ZF 8HP automaat', drive: 'Achterwielaandrijving', tcu: 'Geen (standaard)', hpfpType: 'gen1', injLimit: 92,
   // physics assumptions (editable) for power estimation
   mass: 1720, cd: 0.27, frontal: 2.22, crr: 0.013, rho: 1.20, drivetrainLoss: 15,
   finalDrive: 2.81, gearRatios: '5.000, 3.200, 2.143, 1.720, 1.314, 1.000, 0.822, 0.640', tireCirc: 2.03
@@ -1212,7 +1212,7 @@ function diagnose(L, pull) {
   const ia = fk('iat_high');
   if (ia) add({ id: 'heat', sev: ia.sev, conf: 'waarschijnlijk', title: 'Inlaatlucht te warm', evidence: [ia.measured + ' · ' + (ia.extra || '')],
     explain: 'Warme inlaatlucht verlaagt de klopgrens. De DME neemt dan ontsteking terug, en logs zijn slecht te vergelijken.',
-    steps: ['Log na een rustig rijdeel, niet direct na stilstand of meerdere pulls.', 'Bij structureel hoge IAT bij hogere boost: bespreek een grotere intercooler.'], parts: [{ p: 'Intercooler', a: 'upgrade overwegen bij structureel hoge IAT', w: 'meer boost = meer warmte' }], tuner: ia.tuner });
+    steps: ['Log na een rustig rijdeel, niet direct na stilstand of meerdere pulls.', 'Bij structureel hoge IAT bij hogere boost: bespreek een grotere intercooler.'], parts: [((profileOf(L.rec).mods || []).includes('Upgraded intercooler') ? { p: 'Intercooler (al geüpgraded)', a: 'nakijken op vervuiling/lekkage; heat soak beperken', w: 'hoge IAT ondanks upgrade' } : { p: 'Intercooler', a: 'upgrade overwegen bij structureel hoge IAT', w: 'meer boost = meer warmte' })], tuner: ia.tuner });
   const eg = fk('egt_high');
   if (eg) add({ id: 'egt', sev: eg.sev, conf: 'mogelijk', title: 'Hoge berekende uitlaatgastemperatuur', evidence: [eg.measured], explain: eg.explanation, steps: ['Bespreek met je tuner of de componentbescherming ingrijpt.'], parts: [], tuner: eg.tuner });
   const oil = st.oil ? st.oil.max : NaN, clt = st.coolant ? st.coolant.max : NaN;
@@ -1279,7 +1279,7 @@ async function saveRec(rec) { await DB.put('logs', rec); const i = ST.logs.findI
 function profileOf(rec) { return ST.profiles.find(p => p.id === (rec && rec.profileId)) || activeProfile(); }
 function activeProfile() { return ST.profiles.find(p => p.id === ST.activeProfileId) || ST.profiles[0] || DEFAULT_PROFILE; }
 function recById(id) { return ST.logs.find(l => l.id === id); }
-function hwString(p) { return [p.model, p.engine, 'Turbo: ' + p.turbo, ...(p.mods || []), p.transmission].filter(Boolean).join('\n'); }
+function hwString(p) { return [p.model, p.engine, 'Turbo: ' + p.turbo, ...(p.mods || []), [p.transmission, p.drive].filter(Boolean).join(' · '), p.tcu && !/^Geen/.test(p.tcu) ? 'Transmissie-flash: ' + p.tcu : ''].filter(Boolean).join('\n'); }
 
 async function getLog(id) {
   if (!id) return null;
@@ -1551,7 +1551,7 @@ RENDER.dashboard = async el => {
   } else h += noLogCard();
   // profile
   h += `<div class="grid g2"><div class="card"><div class="row"><h3 style="flex:1;margin:0">Voertuigprofiel</h3><button class="btn sm" data-act="go" data-to="settings">Aanpassen</button></div>
-    <dl class="kv" style="margin-top:10px"><dt>Auto</dt><dd>${esc(prof.model)}</dd><dt>Motor</dt><dd>${esc(prof.engine)}</dd><dt>Turbo</dt><dd>${esc(prof.turbo)}</dd><dt>Transmissie</dt><dd>${esc(prof.transmission)}</dd><dt>Brandstof</dt><dd>${esc(prof.fuel)}</dd><dt>Brandstofpomp</dt><dd>${esc(hpfpInfo(prof).name)}</dd><dt>Software</dt><dd>${esc(prof.software)}</dd><dt>Huidige map</dt><dd>${esc(prof.map)}</dd></dl>
+    <dl class="kv" style="margin-top:10px"><dt>Auto</dt><dd>${esc(prof.model)}</dd><dt>Motor</dt><dd>${esc(prof.engine)}</dd><dt>Turbo</dt><dd>${esc(prof.turbo)}</dd><dt>Transmissie</dt><dd>${esc(prof.transmission)}${prof.tcu && !/^Geen/.test(prof.tcu) ? ' · ' + esc(prof.tcu) : ''}</dd><dt>Aandrijving</dt><dd>${esc(prof.drive || 'Achterwielaandrijving')}</dd><dt>Brandstof</dt><dd>${esc(prof.fuel)}</dd><dt>Brandstofpomp</dt><dd>${esc(hpfpInfo(prof).name)}</dd><dt>Software</dt><dd>${esc(prof.software)}</dd><dt>Huidige map</dt><dd>${esc(prof.map)}</dd></dl>
     <div class="chips" style="margin-top:10px">${(prof.mods || []).map(m => `<span class="chip" style="cursor:default">${esc(m)}</span>`).join('')}</div></div>
     <div class="card"><h3>Logs (${ST.logs.length})</h3>${ST.logs.length ? logListHTML(false) : '<p class="mut">Nog geen logs.</p>'}</div></div>`;
   el.innerHTML = h;
@@ -2194,8 +2194,8 @@ RENDER.settings = async el => {
   let h = `<h2>Settings</h2>
   <div class="card accent"><div class="row"><h3 style="flex:1;margin:0">Voertuigprofiel</h3><select id="profSel" class="mapsel" style="width:auto">${ST.profiles.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
   <div class="row" style="margin:10px 0"><button class="btn sm" id="pNew">Nieuw profiel</button><button class="btn sm" id="pDup">Dupliceren</button><button class="btn sm dang" id="pDel" ${ST.profiles.length < 2 ? 'disabled' : ''}>Verwijderen</button></div>
-  <div class="fg c3">${inp('name', 'Profielnaam', p.name)}${inp('model', 'Auto', p.model)}${inp('engine', 'Motor', p.engine)}${inp('turbo', 'Turbo', p.turbo)}${inp('fuel', 'Brandstof', p.fuel)}${inp('software', 'Software', p.software)}${inp('map', 'Huidige map', p.map)}${inp('transmission', 'Transmissie', p.transmission)}<label class="f"><span>Hogedrukpomp (HPFP)</span><select data-pf="hpfpType">${Object.entries(HPFP_TYPES).map(([k, v]) => `<option value="${k}" ${(p.hpfpType || 'gen1') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
-  <label class="f"><span>Modificaties (één per regel)</span><textarea data-pf="mods">${esc((p.mods || []).join('\n'))}</textarea></label>
+  <div class="fg c3">${inp('name', 'Profielnaam', p.name)}${pickHTML('model', 'Auto', p.model)}${pickHTML('engine', 'Motor', p.engine)}${pickHTML('turbo', 'Turbo', p.turbo)}${pickHTML('drive', 'Aandrijving', p.drive || 'Achterwielaandrijving')}${pickHTML('transmission', 'Transmissie', p.transmission)}${pickHTML('tcu', 'Transmissie-flash (xHP)', p.tcu || 'Geen (standaard)')}${pickHTML('fuel', 'Brandstof', p.fuel)}${pickHTML('software', 'Software', p.software)}${pickHTML('map', 'Huidige map', p.map)}<label class="f"><span>Hogedrukpomp (HPFP)</span><select data-pf="hpfpType">${Object.entries(HPFP_TYPES).map(([k, v]) => `<option value="${k}" ${(p.hpfpType || 'gen1') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
+  ${modsHTML(p)}
   <details class="acc"><summary>Aannames voor vermogensschatting</summary><div class="fg c3" style="margin-top:10px">${inp('mass', 'Massa incl. bestuurder (kg)', p.mass, 'number', 1)}${inp('cd', 'Cd', p.cd, 'number', 0.01)}${inp('frontal', 'Frontaal opp. (m²)', p.frontal, 'number', 0.01)}${inp('crr', 'Rolweerstand Crr', p.crr, 'number', 0.001)}${inp('rho', 'Luchtdichtheid (kg/m³)', p.rho, 'number', 0.01)}${inp('drivetrainLoss', 'Aandrijflijnverlies (%)', p.drivetrainLoss, 'number', 0.5)}${inp('finalDrive', 'Eindoverbrenging', p.finalDrive, 'number', 0.01)}${inp('injLimit', 'Injector duty limiet (%)', p.injLimit || 92, 'number', 1)}${inp('tireCirc', 'Bandomtrek (m)', p.tireCirc, 'number', 0.01)}${inp('gearRatios', 'Versnellingsverhoudingen', p.gearRatios)}</div><p class="small mut">Standaardwaarden zijn indicatief voor een F30 340i met ZF 8HP — controleer ze voor jouw auto.</p></details>
   <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn pri" id="pSave">Profiel opslaan</button></div></div>
   <div class="card"><h3>Analyse & weergave</h3><div class="fg c3">
@@ -2219,7 +2219,8 @@ RENDER.settings = async el => {
   <div class="card"><h3>Over</h3><p class="small mut" style="margin:0">B58 MHD Log Analyzer · werkt volledig offline, maakt nooit verbinding met externe servers (afgedwongen via Content-Security-Policy). Grafieken: Chart.js 4 + chartjs-plugin-zoom + Hammer.js (MIT, lokaal ingebed). Dit is een analysehulpmiddel en geen vervanging voor een professionele tuner.</p></div>`;
   el.innerHTML = h;
   $('#profSel', el).onchange = async e => { ST.activeProfileId = e.target.value; await DB.put('settings', { key: 'activeProfile', value: ST.activeProfileId }); refresh(); };
-  const collect = () => { const np = Object.assign({}, p); $$('[data-pf]', el).forEach(i => { const k = i.dataset.pf; let v = i.value; if (k === 'mods') v = v.split('\n').map(s => s.trim()).filter(Boolean); else if (i.type === 'number') v = parseFloat(v); np[k] = v; }); return np; };
+  const collect = () => { const np = Object.assign({}, p); $$('[data-pf]', el).forEach(i => { const k = i.dataset.pf; let v = i.value; if (i.type === 'number') v = parseFloat(v); np[k] = v; }); return collectPicks(el, np); };
+  bindPicks(el);
   $('#pSave', el).onclick = async () => { const np = collect(); await DB.put('profiles', np); ST.profiles = ST.profiles.map(x => x.id === np.id ? np : x); invalidate(); toast('Profiel opgeslagen'); refresh(); };
   $('#pNew', el).onclick = async () => { const np = Object.assign({}, DEFAULT_PROFILE, { id: uid('prof'), name: 'Nieuw profiel' }); await DB.put('profiles', np); ST.profiles.push(np); ST.activeProfileId = np.id; await DB.put('settings', { key: 'activeProfile', value: np.id }); refresh(); };
   $('#pDup', el).onclick = async () => { const np = Object.assign({}, collect(), { id: uid('prof'), name: p.name + ' (kopie)' }); await DB.put('profiles', np); ST.profiles.push(np); ST.activeProfileId = np.id; await DB.put('settings', { key: 'activeProfile', value: np.id }); refresh(); };
@@ -2739,6 +2740,43 @@ async function knockTimelineHTML(scope, cyl) {
   }).join('');
   h += `<p class="small mut">Een gebeurtenis = een aaneengesloten stuk waarin de klopregeling op die cilinder ≤ ${T.corrO}° terugnam, in de geselecteerde pull van elke log. Zo zie je of het na onderhoud minder wordt of terugkeert.</p>`;
   return h;
+}
+
+/* ---------- Profile option lists (dropdown + "Anders") ---------- */
+const PROF_OPTS = {
+  model: ['BMW 340i (F30 sedan)', 'BMW 340i Touring (F31)', 'BMW 340i GT (F34)', 'BMW 440i Coupé (F32)', 'BMW 440i Cabrio (F33)', 'BMW 440i Gran Coupé (F36)', 'BMW M240i (F22/F23)', 'BMW 540i (G30/G31)', 'BMW 740i (G11/G12)'],
+  engine: ['B58 Gen 1', 'B58 TU (Gen 2)'],
+  turbo: ['Stock turbo', 'Pure Stage 1', 'Pure Stage 2', 'Pure600'],
+  drive: ['Achterwielaandrijving', 'xDrive (4WD)'],
+  transmission: ['ZF 8HP automaat', '6-bak handgeschakeld'],
+  tcu: ['Geen (standaard)', 'xHP Stage 1', 'xHP Stage 2', 'xHP Stage 3', 'Andere TCU-flash'],
+  fuel: ['Euro 98 (E5)', 'Euro 95 (E10)', 'Shell V-Power / 100 octaan', 'E85-mix', 'Racebrandstof'],
+  software: ['MHD Custom Tune', 'MHD Stage 1 (OTS)', 'MHD Stage 2 (OTS)', 'Bootmod3', 'JB4 (piggyback)', 'Stock software'],
+  map: ['Stock / Original', 'Base Map van tuner', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Final Tune']
+};
+const MOD_CHIPS = ['Open downpipe', 'Downpipe met kat', 'High-flow turbo inlet', 'Upgraded charge pipe', 'Upgraded intercooler', 'Ross Racing PCV Vented Kit', 'Ross Racing high-side hose', 'Upgraded intake hose', 'Open luchtfilter / intake', 'Cat-back uitlaat', 'LPFP upgrade', 'Port injection', 'Flex-fuel kit', 'Bougies 1 stap kouder'];
+// legacy free-text values → matching option, so existing profiles land on the right choice
+const PROF_ALIAS = { model: { 'BMW 340i': 'BMW 340i (F30 sedan)' }, turbo: { 'Pure600': 'Pure600' }, fuel: { 'Euro 98': 'Euro 98 (E5)', 'Euro 95': 'Euro 95 (E10)' } };
+function pickHTML(key, label, value) {
+  const opts = PROF_OPTS[key]; const v = (PROF_ALIAS[key] && PROF_ALIAS[key][value]) || value || '';
+  const known = opts.includes(v); const custom = !known && v !== '';
+  return `<label class="f"><span>${esc(label)}</span><select data-pk="${key}">${opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}<option value="__custom" ${custom ? 'selected' : ''}>Anders… (zelf invullen)</option></select><input type="text" data-pkc="${key}" value="${custom ? esc(v) : ''}" placeholder="Vul zelf in" style="margin-top:6px;${custom ? '' : 'display:none'}"></label>`;
+}
+function bindPicks(el) {
+  $$('select[data-pk]', el).forEach(s => s.onchange = () => { const t = $(`input[data-pkc="${s.dataset.pk}"]`, el); t.style.display = s.value === '__custom' ? '' : 'none'; if (s.value === '__custom') t.focus(); });
+  $$('.chip[data-mod]', el).forEach(c => c.onclick = () => c.classList.toggle('on'));
+}
+function collectPicks(el, np) {
+  $$('select[data-pk]', el).forEach(s => { const k = s.dataset.pk; np[k] = s.value === '__custom' ? ($(`input[data-pkc="${k}"]`, el).value.trim()) : s.value; });
+  const chips = $$('.chip[data-mod].on', el).map(c => c.dataset.mod);
+  const extra = ($('textarea[data-modx]', el) || { value: '' }).value.split('\n').map(x => x.trim()).filter(Boolean);
+  np.mods = [...chips, ...extra.filter(x => !chips.includes(x))];
+  return np;
+}
+function modsHTML(p) {
+  const mods = p.mods || []; const extra = mods.filter(m => !MOD_CHIPS.includes(m));
+  return `<label class="f"><span>Modificaties (tik om aan/uit te zetten)</span></label><div class="chips" style="margin:-4px 0 10px">${MOD_CHIPS.map(m => `<span class="chip ${mods.includes(m) ? 'on' : ''}" data-mod="${esc(m)}">${esc(m)}</span>`).join('')}</div>
+    <label class="f"><span>Overige modificaties (één per regel)</span><textarea data-modx="1" placeholder="bijv. merk intercooler, uitlaatsysteem">${esc(extra.join('\n'))}</textarea></label>`;
 }
 </script>
 </body>
