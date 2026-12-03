@@ -245,6 +245,8 @@ function toast(msg, err) {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast on' + (err ? ' err' : '');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.className = 'toast', err ? 5200 : 2600);
 }
+function stoich() { return (typeof ST !== 'undefined' && ST.settings && ST.settings.stoichAFR) || 14.7; }
+function lamStr(l) { return isNum(l) ? `${(l * stoich()).toFixed(2)} AFR (λ ${l.toFixed(3)})` : '—'; }
 function boostStr(bar) { return isNum(bar) ? `${bar.toFixed(2)} bar / ${(bar * PSI_PER_BAR).toFixed(1)} psi` : '—'; }
 
 /* ---------------- IndexedDB storage ---------------- */
@@ -293,7 +295,7 @@ const DEFAULT_PROFILE = {
 };
 const VERSION_PRESETS = ['Stock / Original', 'Base Map', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Final Tune'];
 const DEFAULT_SETTINGS = {
-  boostUnit: 'bar', stoichAFR: 14.7, wotPedal: 90, minPullSec: 1.5, minPullRpmSpan: 1200,
+  boostUnit: 'bar', lambdaUnit: 'afr', stoichAFR: 14.7, wotPedal: 90, minPullSec: 1.5, minPullRpmSpan: 1200,
   boostMode: 'auto', corrSign: 'auto', compareStep: 100,
   th: {
     boostUnderO: 0.15, boostUnderR: 0.30, boostOverO: 0.15, boostOverR: 0.30, boostMinRpm: 3000, boostMinSamples: 3,
@@ -337,12 +339,12 @@ const P = {
   airmass: { l: 'Air mass / MAF', c: 'Motor', u: 'kg/h', re: [/^air ?mass(?!.*(target|req|des))/, /^maf\b/, /mass ?air ?flow/, /^luchtmassa/, /^air ?flow/], ex: [/target|req|desired|model|per cyl/] },
   torque: { l: 'Calculated torque', c: 'Motor', u: 'Nm', re: [/^torque.*(calc|act|actual|engine|ist)/, /^(calc|calculated|actual|engine) torque/, /^torque\b(?!.*(req|target|limit|max|driver|trans|des|loss))/, /^koppel/], ex: [/req|target|limit|max|driver|trans|desired|loss|soll/] },
   ign_avg: { l: 'Ignition timing', c: 'Ontsteking', u: '°', re: [/^(ign(ition)?\.? ?)?timing\.? ?(avg|average|act|actual)?$/, /^ign(ition)?\.? ?(timing|angle|adv)(?!.*(cyl|cor|corr|\d))/, /^spark ?adv/, /^ontsteking(?!.*(cyl|cil|corr))/, /timing avg/], ex: [/cyl|cor|corr|knock|retard|target|base/] },
-  lambda_act: { l: 'Lambda actual', c: 'Brandstof', u: 'λ', re: [/^lambda.*(bank ?1|b1|act|actual|ist)/, /^lambda\b(?!.*(target|req|tgt|soll|spec|bank ?2|b2|des))/, /^afr\b(?!.*(target|req|tgt|bank ?2|des))/, /^afr.*bank ?1/, /wideband/, /^o2.*(bank ?1|b1)/], ex: [/target|req|tgt|soll|spec|desired|bank ?2|b2|integrator|trim|adapt/] },
-  lambda_act2: { l: 'Lambda bank 2', c: 'Brandstof', u: 'λ', re: [/^lambda.*(bank ?2|b2)/, /^afr.*(bank ?2|b2)/], ex: [/target|req|tgt|soll|spec|desired|trim|adapt/] },
-  lambda_tgt: { l: 'Lambda target', c: 'Brandstof', u: 'λ', re: [/^lambda.*(target|req|tgt|soll|spec|setpoint|desired|command)/, /^afr.*(target|req|tgt|command|desired)/, /^(target|req|desired|commanded) (lambda|afr)/] },
-  hpfp_act: { l: 'HPFP pressure', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*high/, /^hpfp/, /^rail ?press/, /high ?press.*fuel/, /^fuel ?rail/, /hogedruk/], ex: [/target|req|tgt|soll|setpoint|desired/] },
-  hpfp_tgt: { l: 'HPFP target', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*high.*(target|req|tgt|soll|setpoint)/, /fuel ?press.*(target|req|tgt).*high/, /^hpfp.*(target|req|tgt)/, /rail ?press.*(target|req|tgt|setpoint)/] },
-  lpfp_act: { l: 'LPFP pressure', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*low/, /^lpfp/, /low ?press.*fuel/, /lagedruk/], ex: [/target|req|tgt|soll|setpoint|desired/] },
+  lambda_act: { l: 'Lambda / AFR actual', c: 'Brandstof', u: 'λ', re: [/^lambda.*(bank ?1|b1|act|actual|ist)/, /^lambda\b(?!.*(target|req|tgt|soll|spec|bank ?2|b2|des))/, /^afr\b(?!.*(target|req|tgt|bank ?2|des))/, /^afr.*bank ?1/, /wideband/, /^o2.*(bank ?1|b1)/], ex: [/target|req|tgt|soll|spec|desired|bank ?2|b2|integrator|trim|adapt/] },
+  lambda_act2: { l: 'Lambda / AFR bank 2', c: 'Brandstof', u: 'λ', re: [/^lambda.*(bank ?2|b2)/, /^afr.*(bank ?2|b2)/], ex: [/target|req|tgt|soll|spec|desired|trim|adapt/] },
+  lambda_tgt: { l: 'Lambda / AFR target', c: 'Brandstof', u: 'λ', re: [/^lambda.*(target|req|tgt|soll|spec|setpoint|desired|command)/, /^afr.*(target|req|tgt|command|desired)/, /^(target|req|desired|commanded) (lambda|afr)/] },
+  hpfp_act: { l: 'Fuel rail pressure (HPFP)', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*high/, /^hpfp/, /^rail ?press/, /high ?press.*fuel/, /^fuel ?rail/, /hogedruk/], ex: [/target|req|tgt|soll|setpoint|desired/] },
+  hpfp_tgt: { l: 'Fuel rail pressure target', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*high.*(target|req|tgt|soll|setpoint)/, /fuel ?press.*(target|req|tgt).*high/, /^hpfp.*(target|req|tgt)/, /rail ?press.*(target|req|tgt|setpoint)/] },
+  lpfp_act: { l: 'Low pressure fuel (LPFP)', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*low/, /^lpfp/, /low ?press.*fuel/, /lagedruk/], ex: [/target|req|tgt|soll|setpoint|desired/] },
   lpfp_tgt: { l: 'LPFP target', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*low.*(target|req|tgt|soll|setpoint)/, /fuel ?press.*(target|req|tgt).*low/, /^lpfp.*(target|req|tgt)/] },
   inj_dc: { l: 'Injector duty cycle', c: 'Brandstof', u: '%', re: [/inj(ector|\.)?.*duty/, /^idc\b/, /inj.*\bdc\b/] },
   inj_time: { l: 'Injectietijd', c: 'Brandstof', u: 'ms', re: [/inj(ector|ection|\.)?.*(time|pulse|pw)/] },
@@ -867,15 +869,15 @@ function analyze(L, pull, S) {
       if (tgtOK && isNum(s.lambda_tgt[i])) { const dv = a - s.lambda_tgt[i]; if (dv > lv) { lv = dv; li = i; } if (-dv > rv) { rv = -dv; ri = i; } }
     }
     if (tgtOK) {
-      if (lv >= T.lamLeanO) add({ key: 'lambda_lean', cat: 'Brandstof', sev: lv >= T.lamLeanR ? 'red' : 'orange', title: 'Lambda armer dan target', rpm: atRpm(li), measured: 'λ ' + s.lambda_act[li].toFixed(3), target: 'λ ' + s.lambda_tgt[li].toFixed(3), extra: `afwijking +${lv.toFixed(3)} λ`,
+      if (lv >= T.lamLeanO) add({ key: 'lambda_lean', cat: 'Brandstof', sev: lv >= T.lamLeanR ? 'red' : 'orange', title: 'AFR / lambda armer dan target', rpm: atRpm(li), measured: lamStr(s.lambda_act[li]), target: lamStr(s.lambda_tgt[li]), extra: `afwijking +${lv.toFixed(3)} λ`,
         explanation: 'Onder vollast wordt het mengsel armer dan gevraagd. Een armer mengsel verhoogt verbrandingstemperatuur en klopgevoeligheid.',
         causes: ['Brandstofdruk (HPFP/LPFP) zakt in', 'Injectorcapaciteit of -schaling', 'Luchtmassameting/-model wijkt af door hardware (intake, downpipe)', 'Sensorvertraging bij snelle transities'],
         tuner: `Lambda is bij ±${atRpm(li)} rpm ${lv.toFixed(3)} armer dan target. Klopt de brandstofschaling met de huidige hardware, en is de brandstofdruk hier voldoende?` });
-      if (rv >= T.lamRichO) add({ key: 'lambda_rich', cat: 'Brandstof', sev: 'orange', title: 'Lambda rijker dan target', rpm: atRpm(ri), measured: 'λ ' + s.lambda_act[ri].toFixed(3), target: 'λ ' + s.lambda_tgt[ri].toFixed(3), extra: `afwijking −${rv.toFixed(3)} λ`,
+      if (rv >= T.lamRichO) add({ key: 'lambda_rich', cat: 'Brandstof', sev: 'orange', title: 'AFR / lambda rijker dan target', rpm: atRpm(ri), measured: lamStr(s.lambda_act[ri]), target: lamStr(s.lambda_tgt[ri]), extra: `afwijking −${rv.toFixed(3)} λ`,
         explanation: 'Het mengsel is duidelijk rijker dan gevraagd. Niet direct schadelijk, maar wijst op een afwijking in brandstofmodel of luchtmassa.', causes: ['Brandstofmodel/schaling', 'Luchtmassamodel'], tuner: `Lambda ligt bij ±${atRpm(ri)} rpm ${rv.toFixed(3)} rijker dan target. Is dat bewust?` });
-      if (lv < T.lamLeanO && rv < T.lamRichO) add({ key: 'lambda_ok', cat: 'Brandstof', sev: 'green', title: 'Lambda volgt de target', rpm: null, measured: `max. arm +${lv.toFixed(3)} / rijk −${rv.toFixed(3)}`, explanation: 'Afwijkingen blijven binnen de ingestelde grenzen (vanaf 2500 rpm).', causes: [], tuner: '' });
+      if (lv < T.lamLeanO && rv < T.lamRichO) add({ key: 'lambda_ok', cat: 'Brandstof', sev: 'green', title: 'AFR / lambda volgt de target', rpm: null, measured: `max. arm +${lv.toFixed(3)} / rijk −${rv.toFixed(3)}`, explanation: 'Afwijkingen blijven binnen de ingestelde grenzen (vanaf 2500 rpm).', causes: [], tuner: '' });
     } else {
-      if (maxL > T.lamWotMax) add({ key: 'lambda_wot', cat: 'Brandstof', sev: 'orange', title: 'Lambda relatief arm onder vollast (geen target gelogd)', rpm: atRpm(maxI), measured: 'λ ' + maxL.toFixed(3), target: `ingestelde grens λ ${T.lamWotMax}`, explanation: 'Zonder lambda-target kan niet worden bepaald of dit gewenst is. Deze grens is een configureerbare indicatie, geen universele waarde.', causes: ['Gewenste target van de tune', 'Brandstoftoevoer'], tuner: 'Kunnen we Lambda Target meeloggen om de werkelijke afwijking te beoordelen?' });
+      if (maxL > T.lamWotMax) add({ key: 'lambda_wot', cat: 'Brandstof', sev: 'orange', title: 'AFR relatief arm onder vollast (geen target gelogd)', rpm: atRpm(maxI), measured: lamStr(maxL), target: `ingestelde grens ${lamStr(T.lamWotMax)}`, explanation: 'Zonder lambda-target kan niet worden bepaald of dit gewenst is. Deze grens is een configureerbare indicatie, geen universele waarde.', causes: ['Gewenste target van de tune', 'Brandstoftoevoer'], tuner: 'Kunnen we Lambda Target meeloggen om de werkelijke afwijking te beoordelen?' });
       miss('lambda_tgt', 'Lambda actual vs target', 'Brandstof', ['Lambda target']);
     }
     if (has(s, 'lambda_act2')) {
@@ -888,14 +890,14 @@ function analyze(L, pull, S) {
   if (has(s, 'hpfp_act')) {
     if (has(s, 'hpfp_tgt')) {
       let wi = -1, wd = 0; for (let i = 0; i < n; i++) { const t = s.hpfp_tgt[i]; if (!(t > 20)) continue; const d = (t - s.hpfp_act[i]) / t * 100; if (d > wd) { wd = d; wi = i; } }
-      if (wd >= T.hpfpDropO) add({ key: 'hpfp_drop', cat: 'Brandstof', sev: wd >= T.hpfpDropR ? 'red' : 'orange', title: 'HPFP-druk onder target', rpm: atRpm(wi), measured: s.hpfp_act[wi].toFixed(0) + ' bar', target: s.hpfp_tgt[wi].toFixed(0) + ' bar', extra: `${wd.toFixed(1)}% onder target`,
+      if (wd >= T.hpfpDropO) add({ key: 'hpfp_drop', cat: 'Brandstof', sev: wd >= T.hpfpDropR ? 'red' : 'orange', title: 'Fuel rail pressure (HPFP) onder target', rpm: atRpm(wi), measured: s.hpfp_act[wi].toFixed(0) + ' bar', target: s.hpfp_tgt[wi].toFixed(0) + ' bar', extra: `${wd.toFixed(1)}% onder target`,
         explanation: 'De hogedrukpomp haalt de gevraagde raildruk niet. Bij hogere luchtmassa/boost is dit een bekend aandachtspunt voor de B58 Gen 1 HPFP.', causes: ['HPFP-capaciteit bereikt (Gen 1)', 'LPFP levert te weinig toevoer', 'Hoge brandstofvraag door meer luchtmassa'], tuner: `HPFP zakt tot ${wd.toFixed(0)}% onder target bij ±${atRpm(wi)} rpm. Is de brandstofvraag in deze map nog binnen de capaciteit van de Gen 1 HPFP?` });
-      else add({ key: 'hpfp_ok', cat: 'Brandstof', sev: 'green', title: 'HPFP-druk volgt target', rpm: null, measured: `max. ${wd.toFixed(1)}% onder target`, explanation: `Raildruk blijft binnen ${T.hpfpDropO}% van target.`, causes: [], tuner: '' });
+      else add({ key: 'hpfp_ok', cat: 'Brandstof', sev: 'green', title: 'Fuel rail pressure volgt target', rpm: null, measured: `max. ${wd.toFixed(1)}% onder target`, explanation: `Raildruk blijft binnen ${T.hpfpDropO}% van target.`, causes: [], tuner: '' });
     } else {
       let mi = 0; for (let i = 0; i < n; i++) if (rpm[i] > 2500 && s.hpfp_act[i] < s.hpfp_act[mi]) mi = i;
       const v = s.hpfp_act[mi];
-      if (v < T.hpfpMinO) add({ key: 'hpfp_low', cat: 'Brandstof', sev: v < T.hpfpMinR ? 'red' : 'orange', title: 'Lage HPFP-druk onder vollast', rpm: atRpm(mi), measured: v.toFixed(0) + ' bar', target: `ingestelde minimumgrens ${T.hpfpMinO} bar`, explanation: 'Zonder HPFP-target wordt een configureerbare minimumgrens gebruikt.', causes: ['HPFP-capaciteit', 'LPFP-toevoer'], tuner: 'Kunnen we ook de HPFP-target loggen?' });
-      else add({ key: 'hpfp_ok', cat: 'Brandstof', sev: 'green', title: 'HPFP-druk boven minimumgrens', rpm: null, measured: `min. ${v.toFixed(0)} bar`, explanation: 'Geen target gelogd; beoordeeld tegen de ingestelde minimumgrens.', causes: [], tuner: '' });
+      if (v < T.hpfpMinO) add({ key: 'hpfp_low', cat: 'Brandstof', sev: v < T.hpfpMinR ? 'red' : 'orange', title: 'Lage fuel rail pressure onder vollast', rpm: atRpm(mi), measured: v.toFixed(0) + ' bar', target: `ingestelde minimumgrens ${T.hpfpMinO} bar`, explanation: 'Zonder HPFP-target wordt een configureerbare minimumgrens gebruikt.', causes: ['HPFP-capaciteit', 'LPFP-toevoer'], tuner: 'Kunnen we ook de HPFP-target loggen?' });
+      else add({ key: 'hpfp_ok', cat: 'Brandstof', sev: 'green', title: 'Fuel rail pressure boven minimumgrens', rpm: null, measured: `min. ${v.toFixed(0)} bar`, explanation: 'Geen target gelogd; beoordeeld tegen de ingestelde minimumgrens.', causes: [], tuner: '' });
     }
   } else miss('hpfp', 'HPFP-druk', 'Brandstof', ['HPFP pressure']);
   if (has(s, 'lpfp_act')) {
@@ -1285,8 +1287,8 @@ RENDER.dashboard = async el => {
     if (st.torque) add('Max ECU-koppel', fmtInt(st.torque.max) + ' Nm');
     if (isNum(st.corrWorst)) add('Slechtste timing corr.', fmt(st.corrWorst, 2) + '°');
     if (st.ign_avg) add('Ontsteking (gem.)', fmt(st.ign_avg.avg, 1) + '°');
-    if (st.lambda_act) add('Lambda min / max', fmt(st.lambda_act.min, 3) + ' / ' + fmt(st.lambda_act.max, 3));
-    if (st.hpfp_act) add('HPFP min', fmtInt(st.hpfp_act.min) + ' bar');
+    if (st.lambda_act) add('AFR min / max', fmt(st.lambda_act.min * stoich(), 2) + ' / ' + fmt(st.lambda_act.max * stoich(), 2) + `<i> · λ ${fmt(st.lambda_act.min, 3)} / ${fmt(st.lambda_act.max, 3)}</i>`);
+    if (st.hpfp_act) add('Fuel rail pressure', fmtInt(st.hpfp_act.min) + '–' + fmtInt(st.hpfp_act.max) + ' bar<i> · min–max</i>');
     if (st.lpfp_act) add('LPFP min', fmt(st.lpfp_act.min, 2) + ' bar');
     if (st.iat) add('IAT start → max', fmt(st.iat.start, 0) + ' → ' + fmt(st.iat.max, 0) + ' °C');
     if (st.coolant) add('Koelvloeistof', fmt(st.coolant.max, 0) + ' °C');
@@ -1347,7 +1349,7 @@ RENDER.analysis = async el => {
       const isB = k.startsWith('boost');
       const dg = ['lambda_act', 'lambda_act2', 'lambda_tgt'].includes(k) ? 3 : isB || k.startsWith('lpfp') || k === 'amb_press' ? 2 : k === 'rpm' || k === 'airmass' || k.startsWith('hpfp') || k === 'torque' ? 0 : 1;
       const u = isB ? 'bar' : P[k].u;
-      h += `<tr><td>${esc(P[k].l)}${u ? ` <span class="mut small">[${esc(u)}]</span>` : ''}${isB ? `<div class="mut small">${fmt(s.min * PSI_PER_BAR, 1)} / ${fmt(s.avg * PSI_PER_BAR, 1)} / ${fmt(s.max * PSI_PER_BAR, 1)} psi</div>` : ''}</td><td class="n">${fmt(s.min, dg)}</td><td class="n">${fmt(s.avg, dg)}</td><td class="n">${fmt(s.max, dg)}</td></tr><tr><td colspan="4" class="mut" style="font-size:11px;padding-top:0;word-break:break-word">Bron: ${esc(L.conv[k].name)} · ${esc(L.conv[k].note)}</td></tr>`;
+      h += `<tr><td>${esc(P[k].l)}${u ? ` <span class="mut small">[${esc(u)}]</span>` : ''}${isB ? `<div class="mut small">${fmt(s.min * PSI_PER_BAR, 1)} / ${fmt(s.avg * PSI_PER_BAR, 1)} / ${fmt(s.max * PSI_PER_BAR, 1)} psi</div>` : ''}${k.startsWith('lambda') ? `<div class="small" style="color:var(--txt)">AFR: ${fmt(s.min * stoich(), 2)} / ${fmt(s.avg * stoich(), 2)} / ${fmt(s.max * stoich(), 2)}</div>` : ''}</td><td class="n">${fmt(s.min, dg)}</td><td class="n">${fmt(s.avg, dg)}</td><td class="n">${fmt(s.max, dg)}</td></tr><tr><td colspan="4" class="mut" style="font-size:11px;padding-top:0;word-break:break-word">Bron: ${esc(L.conv[k].name)} · ${esc(L.conv[k].note)}</td></tr>`;
     });
     h += `</tbody></table></div>`;
   });
@@ -1387,10 +1389,12 @@ const CYLC = ['#ff3b44', '#f59e0b', '#22c55e', '#38bdf8', '#a78bfa', '#f472b6'];
 const LOGC = ['#e3121b', '#38bdf8', '#22c55e', '#f59e0b', '#a78bfa', '#f472b6', '#eab308', '#14b8a6'];
 const COL = { boost_act: '#e3121b', boost_tgt: '#f4f4f5', wgdc: '#f59e0b', lambda_act: '#38bdf8', lambda_act2: '#a78bfa', lambda_tgt: '#f4f4f5', hpfp_act: '#e3121b', hpfp_tgt: '#f4f4f5', lpfp_act: '#38bdf8', lpfp_tgt: '#93c5fd', iat: '#e3121b', cat: '#f59e0b', coolant: '#38bdf8', oil: '#eab308', amb_temp: '#22c55e', airmass: '#22c55e', load_act: '#e3121b', load_req: '#f4f4f5', throttle: '#38bdf8', pedal: '#9b9ba6', torque: '#f59e0b', ign_avg: '#f4f4f5', rpm: '#9b9ba6' };
 function bUnit() { return ST.settings.boostUnit === 'psi' ? 'psi' : 'bar'; }
-function dispVal(k, v) { return k.startsWith('boost') && bUnit() === 'psi' ? v * PSI_PER_BAR : v; }
-function unitFor(k) { return k.startsWith('boost') ? bUnit() : (P[k] ? P[k].u : ''); }
+function lUnit() { return ST.settings.lambdaUnit === 'lambda' ? 'λ' : 'AFR'; }
+function dispVal(k, v) { if (k.startsWith('boost') && bUnit() === 'psi') return v * PSI_PER_BAR; if (k.startsWith('lambda') && lUnit() === 'AFR') return v * stoich(); return v; }
+function unitFor(k) { return k.startsWith('boost') ? bUnit() : k.startsWith('lambda') ? lUnit() : (P[k] ? P[k].u : ''); }
 function fmtFor(k) {
   if (k.startsWith('boost')) return v => bUnit() === 'psi' ? `${v.toFixed(1)} psi (${(v / PSI_PER_BAR).toFixed(2)} bar)` : `${v.toFixed(2)} bar (${(v * PSI_PER_BAR).toFixed(1)} psi)`;
+  if (k.startsWith('lambda')) return v => lUnit() === 'AFR' ? `${v.toFixed(2)} AFR (λ ${(v / stoich()).toFixed(3)})` : `λ ${v.toFixed(3)} (${(v * stoich()).toFixed(2)} AFR)`;
   const d = /lambda/.test(k) ? 3 : /lpfp|amb_press/.test(k) ? 2 : /rpm|airmass|hpfp|torque/.test(k) ? 0 : 1;
   const u = P[k] ? P[k].u : '';
   return v => v.toFixed(d) + (u ? ' ' + u : '');
@@ -1436,8 +1440,8 @@ const GRAPHS = [
   { id: 'wgdc', t: 'WGDC vs RPM', y: () => 'WGDC [%]', y2: () => 'Boost [' + bUnit() + ']', ds: [['wgdc'], ['boost_act', 'y2'], ['boost_tgt', 'y2']], need: ['wgdc'] },
   { id: 'ign', t: 'Ignition timing per cilinder', y: () => 'Ontsteking [°]', cyl: 'ign_cyl', alt: 'ign_avg', need: [] },
   { id: 'corr', t: 'Timing corrections per cilinder', y: () => 'Correctie [°]', cyl: 'cor_cyl', need: [] },
-  { id: 'lambda', t: 'Lambda actual vs target', y: () => 'Lambda [λ]', ds: [['lambda_act'], ['lambda_act2'], ['lambda_tgt']], need: ['lambda_act'] },
-  { id: 'fuel', t: 'HPFP en LPFP pressure', y: () => 'HPFP [bar]', y2: () => 'LPFP [bar]', ds: [['hpfp_act'], ['hpfp_tgt'], ['lpfp_act', 'y2'], ['lpfp_tgt', 'y2']], need: [], any: ['hpfp_act', 'lpfp_act'] },
+  { id: 'lambda', t: 'AFR / Lambda actual vs target', y: () => lUnit() === 'AFR' ? 'AFR' : 'Lambda [λ]', ds: [['lambda_act'], ['lambda_act2'], ['lambda_tgt']], need: ['lambda_act'] },
+  { id: 'fuel', t: 'Fuel rail pressure (HPFP) en LPFP', y: () => 'Rail pressure [bar]', y2: () => 'LPFP [bar]', ds: [['hpfp_act'], ['hpfp_tgt'], ['lpfp_act', 'y2'], ['lpfp_tgt', 'y2']], need: [], any: ['hpfp_act', 'lpfp_act'] },
   { id: 'temps', t: 'IAT en temperaturen', y: () => 'Temperatuur [°C]', ds: [['iat'], ['cat'], ['coolant'], ['oil'], ['amb_temp']], need: [], any: ['iat', 'cat', 'coolant', 'oil'] },
   { id: 'airmass', t: 'Air mass vs RPM', y: () => 'Luchtmassa [kg/h]', ds: [['airmass']], need: ['airmass'] },
   { id: 'load', t: 'Engine load vs RPM', y: () => 'Load [%]', y2: () => 'Gasklep / pedaal [%]', ds: [['load_act'], ['load_req'], ['throttle', 'y2'], ['pedal', 'y2']], need: ['load_act'] },
@@ -1468,7 +1472,8 @@ RENDER.graphs = async el => {
   if (!ST.custom.length) ST.custom = ['boost_act', 'wgdc', 'iat'].filter(k => avail.includes(k));
   let h = `<h2>Graphs</h2><div class="card"><div class="row"><div style="flex:1;min-width:200px">${L.pulls.length ? pullSelect(L, 'gPull') : ''}</div>
     <label class="row small" style="gap:6px"><input type="checkbox" id="gFull" ${full ? 'checked' : ''}> Volledige log (scatter)</label>
-    <select id="gUnit" class="mapsel" style="width:auto"><option value="bar" ${bUnit() === 'bar' ? 'selected' : ''}>Boost in bar</option><option value="psi" ${bUnit() === 'psi' ? 'selected' : ''}>Boost in psi</option></select></div>
+    <select id="gUnit" class="mapsel" style="width:auto"><option value="bar" ${bUnit() === 'bar' ? 'selected' : ''}>Boost in bar</option><option value="psi" ${bUnit() === 'psi' ? 'selected' : ''}>Boost in psi</option></select>
+    <select id="gLam" class="mapsel" style="width:auto"><option value="afr" ${lUnit() === 'AFR' ? 'selected' : ''}>Mengsel in AFR</option><option value="lambda" ${lUnit() === 'λ' ? 'selected' : ''}>Mengsel in λ</option></select></div>
     <p class="small mut" style="margin:8px 0 0">Knijp om in te zoomen, sleep horizontaal om te verschuiven, tik voor exacte waarden. Doorgetrokken = gemeten, gestreept = target.</p></div>`;
   h += `<div class="card"><div class="chead"><h4>Parameters combineren</h4><button class="btn sm" data-reset="custom">Reset zoom</button></div><div class="chips" id="cChips" style="margin-bottom:10px">${avail.map(k => `<span class="chip ${ST.custom.includes(k) ? 'on' : ''}" data-k="${k}">${esc(P[k].l)}</span>`).join('')}</div><div class="chartbox"><canvas id="cv-custom"></canvas></div><div class="legend-note" id="cNote"></div></div>`;
   GRAPHS.forEach(g => {
@@ -1479,6 +1484,7 @@ RENDER.graphs = async el => {
   bindPullSelect(el, L, 'gPull');
   $('#gFull', el).onchange = async e => { L.rec.graphFull = e.target.checked; await saveRec(L.rec); refresh(); };
   $('#gUnit', el).onchange = async e => { ST.settings.boostUnit = e.target.value; await saveSettings(); refresh(); };
+  $('#gLam', el).onchange = async e => { ST.settings.lambdaUnit = e.target.value; await saveSettings(); refresh(); };
   const charts = {};
   const drawCustom = () => {
     if (charts.custom) { charts.custom.destroy(); ST.charts.graphs = ST.charts.graphs.filter(c => c !== charts.custom); }
@@ -1573,8 +1579,9 @@ const CMP_METRICS = [
   ...CYL.map(n => ({ k: 'ign_cyl' + n, l: `Ignition timing cil. ${n}`, u: '°', dir: 1, tol: 0.3, d: 2, sub: true })),
   { k: 'corr_worst', l: 'Timing corrections (slechtste cil.)', u: '°', dir: 1, tol: 0.3, d: 2, stat: 'min', derive: s => { const ck = corrKeysOf(s); return ck.length ? Float64Array.from({ length: s._n }, (_, i) => Math.min(...ck.map(k => isNum(s[k][i]) ? s[k][i] : 0))) : null; } },
   { k: 'lambda_act', l: 'Lambda actual', u: 'λ', dir: 0, tol: 0.01, d: 3 },
+  { k: 'afr_act', l: 'AFR actual', u: 'AFR', dir: 0, tol: 0.15, d: 2, derive: s => has(s, 'lambda_act') ? s.lambda_act.map(v => v * stoich()) : null },
   { k: 'lambda_dev', l: 'Lambda afwijking |act − target|', u: 'λ', dir: -1, tol: 0.005, d: 3, derive: s => has(s, 'lambda_act') && has(s, 'lambda_tgt') ? s.lambda_act.map((v, i) => Math.abs(v - s.lambda_tgt[i])) : null },
-  { k: 'hpfp_act', l: 'HPFP pressure (min.)', u: 'bar', dir: 1, tolPct: 3, d: 0, stat: 'min' },
+  { k: 'hpfp_act', l: 'Fuel rail pressure (min.)', u: 'bar', dir: 1, tolPct: 3, d: 0, stat: 'min' },
   { k: 'lpfp_act', l: 'LPFP pressure (min.)', u: 'bar', dir: 1, tol: 0.15, d: 2, stat: 'min' },
   { k: 'iat', l: 'IAT', u: '°C', dir: -1, tol: 2, d: 1 },
   { k: 'load_act', l: 'Engine load', u: '%', dir: 1, tolPct: 2, d: 1 },
@@ -1734,7 +1741,7 @@ RENDER.progress = async el => {
       <div class="kpi"><span>Boost piek</span><b style="font-size:15px">${fmt(v.boost, 2)} bar</b><i>${fmt(v.boost * PSI_PER_BAR, 1)} psi · target ${fmt(v.boostT, 2)}</i></div>
       <div class="kpi"><span>Luchtmassa</span><b style="font-size:15px">${fmtInt(v.air)} kg/h</b></div>
       <div class="kpi"><span>Ontsteking</span><b style="font-size:15px">${fmt(v.ign, 1)}°</b><i>slechtste corr. ${fmt(v.corr, 2)}°</i></div>
-      <div class="kpi"><span>Brandstofdruk min.</span><b style="font-size:15px">${fmtInt(v.hpfp)} bar</b><i>LPFP ${fmt(v.lpfp, 2)} bar</i></div>
+      <div class="kpi"><span>Fuel rail pressure min.</span><b style="font-size:15px">${fmtInt(v.hpfp)} bar</b><i>LPFP ${fmt(v.lpfp, 2)} bar</i></div>
       <div class="kpi"><span>IAT max</span><b style="font-size:15px">${fmt(v.iat, 0)} °C</b><i>omgeving ${isNum(v.amb) ? fmt(v.amb, 0) + ' °C' : 'onbekend'}</i></div>
       <div class="kpi"><span>Vermogen (schatting)</span><b style="font-size:15px">${isNum(v.hp) ? '≈ ' + fmtInt(v.hp) + ' pk' : '—'}</b><i>${isNum(v.hp) ? `± ${(v.pw.methods[0].unc * 100).toFixed(0)}% · ${v.pwm === 'ecu' ? 'ECU-koppel' : 'acceleratie'}` : 'niet betrouwbaar'}</i></div></div>
       <details class="acc" style="margin-top:8px"><summary class="small">Hardwareconfiguratie</summary><pre class="small mut" style="white-space:pre-wrap;margin:6px 0 0;font-family:inherit">${esc(r.hardware || '—')}</pre></details>
@@ -1745,7 +1752,7 @@ RENDER.progress = async el => {
     { id: 'pb', t: 'Boostontwikkeling per tuneversie', y: 'Boost [bar]', ds: [['boost', 'Boost actual (piek)', '#e3121b'], ['boostT', 'Boost target (piek)', '#f4f4f5', true]] },
     { id: 'pa', t: 'Luchtmassaontwikkeling', y: 'kg/h', ds: [['air', 'Luchtmassa (piek)', '#22c55e']] },
     { id: 'pt', t: 'Ontwikkeling timing corrections', y: '°', ds: [['corr', 'Slechtste correctie', '#f59e0b'], ['ign', 'Gem. ontsteking', '#38bdf8']] },
-    { id: 'pf', t: 'Ontwikkeling brandstofdruk', y: 'HPFP [bar]', y2: 'LPFP [bar]', ds: [['hpfp', 'HPFP min.', '#e3121b'], ['lpfp', 'LPFP min.', '#38bdf8', false, 'y2']] },
+    { id: 'pf', t: 'Ontwikkeling fuel rail pressure', y: 'Rail pressure [bar]', y2: 'LPFP [bar]', ds: [['hpfp', 'Rail pressure min.', '#e3121b'], ['lpfp', 'LPFP min.', '#38bdf8', false, 'y2']] },
     { id: 'pp', t: 'Ontwikkeling geschat vermogen', y: 'pk / whp', ds: [['hp', 'Motor (pk)', '#e3121b'], ['whp', 'Wiel (whp)', '#f59e0b', true]] },
     { id: 'pi', t: 'IAT-ontwikkeling', y: '°C', ds: [['iat', 'IAT max', '#a78bfa']] }
   ];
@@ -1783,7 +1790,7 @@ async function buildReport(L) {
   if (isNum(st.boostDevAbsAvg)) kv.push(['Gem. boost deviation', boostStr(st.boostDevAbsAvg)]); if (st.wgdc) kv.push(['Max WGDC', fmt(st.wgdc.max, 1) + ' %']);
   if (st.airmass) kv.push(['Max luchtmassa', fmtInt(st.airmass.max) + ' kg/h']); if (st.torque) kv.push(['Max ECU calculated torque', fmtInt(st.torque.max) + ' Nm (berekend door DME)']);
   if (st.ign_avg) kv.push(['Ontsteking gem.', fmt(st.ign_avg.avg, 1) + '°']); if (isNum(st.corrWorst)) kv.push(['Slechtste timing correction', fmt(st.corrWorst, 2) + '°']);
-  if (st.lambda_act) kv.push(['Lambda min / max', fmt(st.lambda_act.min, 3) + ' / ' + fmt(st.lambda_act.max, 3)]); if (st.hpfp_act) kv.push(['HPFP min', fmtInt(st.hpfp_act.min) + ' bar']);
+  if (st.lambda_act) kv.push(['AFR min / max', `${fmt(st.lambda_act.min * stoich(), 2)} / ${fmt(st.lambda_act.max * stoich(), 2)} AFR (λ ${fmt(st.lambda_act.min, 3)} / ${fmt(st.lambda_act.max, 3)})`]); if (st.hpfp_act) kv.push(['Fuel rail pressure min / max', fmtInt(st.hpfp_act.min) + ' / ' + fmtInt(st.hpfp_act.max) + ' bar']);
   if (st.lpfp_act) kv.push(['LPFP min', fmt(st.lpfp_act.min, 2) + ' bar']); if (st.iat) kv.push(['IAT start → max', fmt(st.iat.start, 1) + ' → ' + fmt(st.iat.max, 1) + ' °C']);
   if (isNum(st.spoolRpm)) kv.push(['Spool (90% van piek)', fmtInt(st.spoolRpm) + ' rpm']);
   h += `<h2>Belangrijkste meetwaarden</h2><table>${kv.map(([a, b]) => row(a, b)).join('')}</table>`;
@@ -1887,6 +1894,7 @@ RENDER.settings = async el => {
   <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn pri" id="pSave">Profiel opslaan</button></div></div>
   <div class="card"><h3>Analyse & weergave</h3><div class="fg c3">
    <label class="f"><span>Boost-eenheid grafieken</span><select data-s="boostUnit"><option value="bar" ${S.boostUnit === 'bar' ? 'selected' : ''}>bar</option><option value="psi" ${S.boostUnit === 'psi' ? 'selected' : ''}>psi</option></select></label>
+   <label class="f"><span>Mengsel weergeven</span><select data-s="lambdaUnit"><option value="afr" ${S.lambdaUnit !== 'lambda' ? 'selected' : ''}>AFR</option><option value="lambda" ${S.lambdaUnit === 'lambda' ? 'selected' : ''}>Lambda (λ)</option></select></label>
    <label class="f"><span>Boost in CSV</span><select data-s="boostMode"><option value="auto" ${S.boostMode === 'auto' ? 'selected' : ''}>Automatisch</option><option value="gauge" ${S.boostMode === 'gauge' ? 'selected' : ''}>Relatief (overdruk)</option><option value="absolute" ${S.boostMode === 'absolute' ? 'selected' : ''}>Absoluut</option></select></label>
    <label class="f"><span>Timing correction teken</span><select data-s="corrSign"><option value="auto" ${S.corrSign === 'auto' ? 'selected' : ''}>Automatisch</option><option value="negative" ${S.corrSign === 'negative' ? 'selected' : ''}>Negatief = terugregeling</option><option value="positive" ${S.corrSign === 'positive' ? 'selected' : ''}>Positief = terugregeling</option></select></label>
    <label class="f"><span>Stoich. AFR (AFR→λ)</span><input type="number" step="0.01" data-s="stoichAFR" value="${S.stoichAFR}"></label>
