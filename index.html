@@ -2197,7 +2197,7 @@ RENDER.settings = async el => {
   <div class="row" style="margin:10px 0"><button class="btn sm" id="pNew">Nieuw profiel</button><button class="btn sm" id="pDup">Dupliceren</button><button class="btn sm dang" id="pDel" ${ST.profiles.length < 2 ? 'disabled' : ''}>Verwijderen</button></div>
   <div class="fg c3">${inp('name', 'Profielnaam', p.name)}${pickHTML('model', 'Auto', p.model)}${pickHTML('engine', 'Motor', p.engine)}${pickHTML('turbo', 'Turbo', p.turbo)}${pickHTML('drive', 'Aandrijving', p.drive || 'Achterwielaandrijving')}${pickHTML('transmission', 'Transmissie', p.transmission)}${pickHTML('tcu', 'Transmissie-flash (xHP)', p.tcu || 'Geen (standaard)')}${pickHTML('fuel', 'Brandstof', p.fuel)}${pickHTML('software', 'Software', p.software)}${pickHTML('map', 'Huidige map', p.map)}<label class="f"><span>Hogedrukpomp (HPFP)</span><select data-pf="hpfpType">${Object.entries(HPFP_TYPES).map(([k, v]) => `<option value="${k}" ${(p.hpfpType || 'gen1') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
   ${modsHTML(p)}
-  <details class="acc"><summary>Aannames voor vermogensschatting</summary><div class="fg c3" style="margin-top:10px">${inp('mass', 'Massa incl. bestuurder (kg)', p.mass, 'number', 1)}${inp('cd', 'Cd', p.cd, 'number', 0.01)}${inp('frontal', 'Frontaal opp. (m²)', p.frontal, 'number', 0.01)}${inp('crr', 'Rolweerstand Crr', p.crr, 'number', 0.001)}${inp('rho', 'Luchtdichtheid (kg/m³)', p.rho, 'number', 0.01)}${inp('drivetrainLoss', 'Aandrijflijnverlies (%)', p.drivetrainLoss, 'number', 0.5)}${inp('finalDrive', 'Eindoverbrenging', p.finalDrive, 'number', 0.01)}${inp('injLimit', 'Injector duty limiet (%)', p.injLimit || 92, 'number', 1)}${inp('hpfpCap', 'HPFP-capaciteit (kg/h, optioneel)', isNum(parseFloat(p.hpfpCap)) ? p.hpfpCap : '', 'number', 1)}${inp('tireCirc', 'Bandomtrek (m)', p.tireCirc, 'number', 0.01)}${inp('gearRatios', 'Versnellingsverhoudingen', p.gearRatios)}</div><p class="small mut">Standaardwaarden zijn indicatief voor een F30 340i met ZF 8HP — controleer ze voor jouw auto.</p></details>
+  <details class="acc"><summary>Aannames voor vermogensschatting</summary><div class="fg c3" style="margin-top:10px">${inp('mass', 'Massa incl. bestuurder (kg)', p.mass, 'number', 1)}${inp('cd', 'Cd', p.cd, 'number', 0.01)}${inp('frontal', 'Frontaal opp. (m²)', p.frontal, 'number', 0.01)}${inp('crr', 'Rolweerstand Crr', p.crr, 'number', 0.001)}${inp('rho', 'Luchtdichtheid (kg/m³)', p.rho, 'number', 0.01)}${inp('drivetrainLoss', 'Aandrijflijnverlies (%)', p.drivetrainLoss, 'number', 0.5)}${inp('finalDrive', 'Eindoverbrenging', p.finalDrive, 'number', 0.01)}${inp('injLimit', 'Injector duty limiet (%)', p.injLimit || 92, 'number', 1)}${inp('hpfpDisp', 'HPFP-slagvolume (cc/omw, leeg = op type)', parseFloat(p.hpfpDisp) > 0 ? p.hpfpDisp : '', 'number', 0.001)}${inp('hpfpEff', 'HPFP-pompefficiëntie (%)', parseFloat(p.hpfpEff) > 0 ? p.hpfpEff : 85, 'number', 1)}${inp('tireCirc', 'Bandomtrek (m)', p.tireCirc, 'number', 0.01)}${inp('gearRatios', 'Versnellingsverhoudingen', p.gearRatios)}</div><p class="small mut">Standaardwaarden zijn indicatief voor een F30 340i met ZF 8HP — controleer ze voor jouw auto.</p></details>
   <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn pri" id="pSave">Profiel opslaan</button></div></div>
   <div class="card"><h3>Analyse & weergave</h3><div class="fg c3">
    <label class="f"><span>Boost-eenheid grafieken</span><select data-s="boostUnit"><option value="bar" ${S.boostUnit === 'bar' ? 'selected' : ''}>bar</option><option value="psi" ${S.boostUnit === 'psi' ? 'selected' : ''}>psi</option></select></label>
@@ -2782,6 +2782,16 @@ function modsHTML(p) {
 
 /* ---------- Fuel flow & demonstrated HPFP capacity (learned from logs) ---------- */
 const PETROL_KG_PER_L = 0.745;
+// Geometric displacement per pump-shaft revolution (sources: HDP5 Evo 0.954 cc/rev, HDP6/B58TU 1.178 cc/rev)
+const HPFP_DISP = { gen1: 0.954, tu: 1.178 };
+function hpfpModel(prof) {
+  const t = (prof && prof.hpfpType) || 'gen1';
+  const disp = parseFloat(prof.hpfpDisp) > 0 ? parseFloat(prof.hpfpDisp) : HPFP_DISP[t];
+  const eff = clamp(parseFloat(prof.hpfpEff) > 0 ? parseFloat(prof.hpfpEff) : 85, 40, 100) / 100;
+  if (!disp) return null;
+  // pump driven by the camshaft → half crank speed; kg/h at a given engine rpm
+  return { disp, eff, at: rpm => disp * (rpm / 2) * eff * 60 / 1000 * PETROL_KG_PER_L, custom: parseFloat(prof.hpfpDisp) > 0 };
+}
 function fuelFlowStats(L, pull) {
   if (!pull) return null;
   const s = pullSlice(L, pull), n = s._n, T = ST.settings.th, st = stoich();
@@ -2801,7 +2811,9 @@ function fuelFlowStats(L, pull) {
     if (o === false && s.rpm[i] >= T.boostMinRpm && drop === null) drop = { ff, rpm: s.rpm[i] };
   }
   if (peakI < 0) return null;
-  return { peak, peakRpm: s.rpm[peakI], proven: provenI >= 0 ? proven : NaN, provenRpm: provenI >= 0 ? s.rpm[provenI] : NaN, drop, basis };
+  const mdl = hpfpModel(profileOf(L.rec)); let worst = null;
+  if (mdl) for (let i = 0; i < n; i++) { const lam = s.lambda_act[i], am = s.airmass[i]; if (!(lam > 0.55) || !isNum(am) || !(s.rpm[i] >= 2500)) continue; const ff = am / (lam * st); if (ff < 5) continue; const cap = mdl.at(s.rpm[i]); const m = (cap / ff - 1) * 100; if (!worst || m < worst.m) worst = { m, rpm: s.rpm[i], ff, cap }; }
+  return { peak, peakRpm: s.rpm[peakI], proven: provenI >= 0 ? proven : NaN, provenRpm: provenI >= 0 ? s.rpm[provenI] : NaN, drop, basis, worst, mdl };
 }
 async function fuelFlowHTML(L, pull) {
   const cur = fuelFlowStats(L, pull);
@@ -2819,26 +2831,26 @@ async function fuelFlowHTML(L, pull) {
     if (f.drop && (!lim || f.drop.ff < lim.ff)) lim = { ff: f.drop.ff, rpm: f.drop.rpm, version: r.version, date: r.logDate };
   }
   const L_h = kg => (kg / PETROL_KG_PER_L).toFixed(0);
-  const cap = parseFloat(prof.hpfpCap);
+  const mdl = cur.mdl;
   h += `<div class="kpis"><div class="kpi"><span>Piek deze pull</span><b>${cur.peak.toFixed(1)} kg/h</b><i>≈ ${L_h(cur.peak)} L/h · @ ${fmtInt(cur.peakRpm)} rpm</i></div>`;
   h += `<div class="kpi"><span>Aangetoond zonder drukverlies</span><b>${best ? best.ff.toFixed(1) + ' kg/h' : '—'}</b><i>${best ? `${esc(best.version)} · ${new Date(best.date).toLocaleDateString('nl-NL')}` : 'nog geen log met stabiele raildruk'}</i></div>`;
   if (lim) h += `<div class="kpi" style="border-color:var(--warn)"><span>Geschatte grens</span><b style="color:var(--warn)">${lim.ff.toFixed(1)} kg/h</b><i>raildruk zakte in · ${esc(lim.version)}</i></div>`;
-  if (isNum(cap) && cap > 0) h += `<div class="kpi"><span>Opgegeven capaciteit</span><b>${cap.toFixed(0)} kg/h</b><i>uit Settings</i></div>`;
+  if (mdl) h += `<div class="kpi"><span>Pompcapaciteit @ ${fmtInt(cur.peakRpm)} rpm</span><b>${mdl.at(cur.peakRpm).toFixed(1)} kg/h</b><i>berekend · ${mdl.disp} cc/omw · ${Math.round(mdl.eff * 100)}% eff.</i></div>`;
   h += `</div>`;
   // verdict
   let txt = '', cls = '';
-  const ref = isNum(cap) && cap > 0 ? { v: cap, src: 'opgegeven capaciteit' } : lim ? { v: lim.ff, src: 'geschatte grens uit je logs' } : null;
-  if (ref) {
-    const marge = (ref.v / cur.peak - 1) * 100;
+  if (lim) {
+    const marge = (lim.ff / cur.peak - 1) * 100;
     cls = marge >= 20 ? 'ok' : marge >= 8 ? 'warn' : 'bad';
-    txt = marge >= 0 ? `Deze pull vraagt ${cur.peak.toFixed(1)} kg/h. Ten opzichte van de ${ref.src} (${ref.v.toFixed(1)} kg/h) is er nog <b>±${Math.round(marge)}%</b> brandstofruimte${marge < 8 ? ' — de pomp zit tegen zijn grens' : ''}.` : `Deze pull vraagt ${cur.peak.toFixed(1)} kg/h, <b>${Math.round(-marge)}% méér</b> dan de ${ref.src} (${ref.v.toFixed(1)} kg/h). De pomp kan dit niet bijhouden — bespreek dit met je tuner voordat je verder gaat.`;
-  } else if (best) {
-    const pct = cur.peak / best.ff * 100;
-    cls = 'ok';
-    txt = `Je ${esc(hpI.name)} heeft al <b>minstens ${best.ff.toFixed(1)} kg/h</b> geleverd zonder dat de raildruk inzakte. ${pct >= 99.5 ? 'Deze pull is je hoogste stroom tot nu toe.' : `Deze pull gebruikt ${Math.round(pct)}% daarvan.`} De echte grens ligt hoger, maar is nog niet bereikt in je logs — dat is goed nieuws.`;
-  } else { cls = ''; txt = 'Nog niet te beoordelen: de raildruk is niet (betrouwbaar) gelogd.'; }
+    txt = marge >= 0 ? `Gemeten in je eigen logs: bij ±${lim.ff.toFixed(1)} kg/h zakte de raildruk in. Deze pull vraagt ${cur.peak.toFixed(1)} kg/h → nog <b>±${Math.round(marge)}%</b> ruimte.` : `Deze pull vraagt ${cur.peak.toFixed(1)} kg/h, <b>${Math.round(-marge)}% méér</b> dan waar de raildruk in je logs al inzakte (${lim.ff.toFixed(1)} kg/h). Bespreek dit met je tuner.`;
+  } else if (cur.worst) {
+    const w = cur.worst; cls = w.m >= 25 ? 'ok' : w.m >= 10 ? 'warn' : 'bad';
+    txt = `Op basis van de pompspecificatie (${esc(hpI.name)}, ${mdl.disp} cc/omw) heeft je pomp in deze pull nog minstens <b>±${Math.round(w.m)}%</b> ruimte. Het krapst is het bij ${fmtInt(w.rpm)} rpm: ${w.ff.toFixed(1)} van ${w.cap.toFixed(1)} kg/h.`
+      + (best && best.ff > mdl.at(best.rpm) ? ` <br>Let op: je logs laten al meer stroom zien (${best.ff.toFixed(1)} kg/h) dan het model bij dat toerental verwacht — de werkelijke pompefficiëntie is dus hoger; verhoog "Pompefficiëntie" in Settings.` : '');
+  } else if (best) { cls = 'ok'; txt = `Je pomp heeft al minstens ${best.ff.toFixed(1)} kg/h geleverd zonder drukverlies.`; }
+  else txt = 'Nog niet te beoordelen.';
   h += `<div class="notice ${cls} small" style="margin:10px 0 0">${txt}</div>`;
-  h += `<p class="small mut" style="margin:8px 0 0">Berekend als luchtmassa ÷ AFR, over ${used} log(s)${lastHp ? ' sinds je laatste HPFP-onderhoud' : ''}. "Zonder drukverlies" = raildruk ${cur.basis === 'target' ? `binnen ${ST.settings.th.hpfpDropO}% van de target` : 'binnen 8% van zijn hoogste waarde in de pull (target niet gelogd)'}. Afhankelijk van de nauwkeurigheid van MAF en AFR; liters zijn indicatief (${PETROL_KG_PER_L} kg/L). Bij een pompwissel: registreer "HPFP" bij Onderhoud, dan begint de telling opnieuw.</p></div>`;
+  h += `<p class="small mut" style="margin:8px 0 0">Brandstofstroom = luchtmassa ÷ AFR, over ${used} log(s)${lastHp ? ' sinds je laatste HPFP-onderhoud' : ''}. "Zonder drukverlies" = raildruk ${cur.basis === 'target' ? `binnen ${ST.settings.th.hpfpDropO}% van de target` : 'binnen 8% van zijn hoogste waarde in de pull (target niet gelogd)'}. Afhankelijk van de nauwkeurigheid van MAF en AFR; liters zijn indicatief (${PETROL_KG_PER_L} kg/L). Pompcapaciteit = slagvolume × (toerental ÷ 2, de pomp draait op de nokkenas) × efficiëntie; de capaciteit groeit dus mee met het toerental. Slagvolumes: Gen 1 (HDP5 Evo) 0,954 en B58TU (HDP6) 1,178 cc/omw volgens leveranciersspecificaties; de efficiëntie (standaard 85%) is een aanname. Gemeten drukverlies in je logs gaat altijd vóór het model. Bij een pompwissel: registreer "HPFP" bij Onderhoud.</p></div>`;
   return h;
 }
 </script>
