@@ -291,7 +291,7 @@ const DEFAULT_PROFILE = {
   id: 'prof_default', name: 'Mijn BMW 340i', model: 'BMW 340i', engine: 'B58 Gen 1', turbo: 'Pure600',
   mods: ['Open downpipe', 'High-flow turbo inlet', 'Upgraded charge pipe', 'Ross Racing PCV Vented Kit', 'Ross Racing high-side hose', 'Upgraded intake hose'],
   fuel: 'Euro 98', software: 'MHD Custom Tune', map: 'Base Map van tuner',
-  transmission: 'ZF 8HP automaat',
+  transmission: 'ZF 8HP automaat', hpfpType: 'gen1', injLimit: 92,
   // physics assumptions (editable) for power estimation
   mass: 1720, cd: 0.27, frontal: 2.22, crr: 0.013, rho: 1.20, drivetrainLoss: 15,
   finalDrive: 2.81, gearRatios: '5.000, 3.200, 2.143, 1.720, 1.314, 1.000, 0.822, 0.640', tireCirc: 2.03
@@ -774,6 +774,7 @@ function analyze(L, pull, S) {
   const T = S.th; const F = [];
   const add = f => F.push(Object.assign({ target: null, unit: '', causes: [], tuner: '' }, f));
   const s = pull ? pullSlice(L, pull) : null;
+  const hpI = hpfpInfo(profileOf(L.rec));
   if (!pull) {
     add({ key: 'nopull', cat: 'Algemeen', sev: 'gray', title: 'Geen vollast-pull gevonden', rpm: null, measured: '—', explanation: 'De automatische analyse beoordeelt vollastmomenten (gaspedaal ≥ ' + S.wotPedal + '%). In deze log is geen geschikte pull gevonden, dus de controles zijn niet beoordeelbaar.', causes: ['Log bevat geen vollast-acceleratie', 'Gaspedaal-/gasklepparameter ontbreekt', 'Drempel voor vollast staat te hoog (Instellingen)'], tuner: 'Maak een nieuwe log met een volledige 3e- of 4e-versnelling pull van ±2000 rpm tot de begrenzer.' });
     return F;
@@ -928,7 +929,7 @@ function analyze(L, pull, S) {
     if (has(s, 'hpfp_tgt')) {
       let wi = -1, wd = 0; for (let i = 0; i < n; i++) { const t = s.hpfp_tgt[i]; if (!(t > 20)) continue; const d = (t - s.hpfp_act[i]) / t * 100; if (d > wd) { wd = d; wi = i; } }
       if (wd >= T.hpfpDropO) add({ key: 'hpfp_drop', cat: 'Brandstof', sev: wd >= T.hpfpDropR ? 'red' : 'orange', title: 'Fuel rail pressure (HPFP) onder target', rpm: atRpm(wi), measured: s.hpfp_act[wi].toFixed(0) + ' bar', target: s.hpfp_tgt[wi].toFixed(0) + ' bar', extra: `${wd.toFixed(1)}% onder target`,
-        explanation: 'De hogedrukpomp haalt de gevraagde raildruk niet. Bij hogere luchtmassa/boost is dit een bekend aandachtspunt voor de B58 Gen 1 HPFP.', causes: ['HPFP-capaciteit bereikt (Gen 1)', 'LPFP levert te weinig toevoer', 'Hoge brandstofvraag door meer luchtmassa'], tuner: `HPFP zakt tot ${wd.toFixed(0)}% onder target bij ±${atRpm(wi)} rpm. Is de brandstofvraag in deze map nog binnen de capaciteit van de Gen 1 HPFP?` });
+        explanation: 'De hogedrukpomp haalt de gevraagde raildruk niet. ' + hpI.note, causes: [(hpI.weak ? 'HPFP-capaciteit bereikt (Gen 1)' : 'Zeer hoge brandstofvraag voor de HPFP'), 'LPFP levert te weinig toevoer', 'Hoge brandstofvraag door meer luchtmassa'], tuner: `HPFP zakt tot ${wd.toFixed(0)}% onder target bij ±${atRpm(wi)} rpm. Is de brandstofvraag in deze map nog binnen de capaciteit van de ${hpI.name}?` });
       else add({ key: 'hpfp_ok', cat: 'Brandstof', sev: 'green', title: 'Fuel rail pressure volgt target', rpm: null, measured: `max. ${wd.toFixed(1)}% onder target`, explanation: `Raildruk blijft binnen ${T.hpfpDropO}% van target.`, causes: [], tuner: '' });
     } else {
       let mi = 0; for (let i = 0; i < n; i++) if (rpm[i] > 2500 && s.hpfp_act[i] < s.hpfp_act[mi]) mi = i;
@@ -1175,9 +1176,9 @@ function diagnose(L, pull) {
     add({ id: 'fuel', sev: [hp, lp].some(f => f && f.sev === 'red') ? 'red' : 'orange', conf: both || !has(s, 'lpfp_act') ? 'mogelijk' : 'waarschijnlijk',
       title: lp ? 'Te weinig brandstoftoevoer vanuit de tank (lagedruk)' : 'Hogedrukpomp haalt de raildruk niet',
       evidence: [hp && `Fuel rail pressure: ${hp.measured}${hp.target ? ' (target ' + hp.target + ')' : ''} bij ${fmtInt(hp.rpm)} rpm`, lp && `Lagedruk: ${lp.measured} bij ${fmtInt(lp.rpm)} rpm`, !has(s, 'lpfp_act') && 'Lagedruk (LPFP) niet gelogd — oorzaak niet te scheiden'].filter(Boolean),
-      explain: lp ? 'De hogedrukpomp (HPFP) heeft voldoende voordruk nodig. Zakt de lagedruk, dan zakt daarna vaak ook de raildruk.' : 'De HPFP van de B58 Gen 1 is een bekend aandachtspunt bij meer luchtmassa: de pomp kan de vraag dan niet meer bijhouden. Zonder lagedruk-log valt niet uit te sluiten dat de toevoer vanuit de tank de oorzaak is.',
+      explain: lp ? 'De hogedrukpomp (HPFP) heeft voldoende voordruk nodig. Zakt de lagedruk, dan zakt daarna vaak ook de raildruk.' : hpfpInfo(profileOf(L.rec)).note + ' Zonder lagedruk-log valt niet uit te sluiten dat de toevoer vanuit de tank de oorzaak is.',
       steps: [!has(s, 'lpfp_act') && 'Log de lagedruk mee (parameter "Fuel low pressure") om te zien welke pomp het probleem is.', 'Lees foutcodes uit (brandstofdruk-codes).', lp ? 'Laat de lagedrukpomp, het filter en de pompaansturing (EKP-module) controleren.' : 'Bespreek met je tuner of de brandstofvraag van deze map binnen de capaciteit van de Gen 1 HPFP past.'].filter(Boolean),
-      parts: [lp && { p: 'Lagedruk-brandstofpomp (LPFP, in de tank)', a: 'laten testen, vervangen/upgraden indien te zwak', w: 'lage voordruk' }, lp && { p: 'Pompaansturing (EKP-module) en stekker', a: 'nakijken', w: 'spanningsverlies geeft minder pompcapaciteit' }, { p: 'Hogedrukpomp (HPFP)', a: lp ? 'pas na lagedruk-controle beoordelen' : 'laten controleren; upgrade bespreken met tuner', w: 'raildruk onder target' }].filter(Boolean),
+      parts: [lp && { p: 'Lagedruk-brandstofpomp (LPFP, in de tank)', a: 'laten testen, vervangen/upgraden indien te zwak', w: 'lage voordruk' }, lp && { p: 'Pompaansturing (EKP-module) en stekker', a: 'nakijken', w: 'spanningsverlies geeft minder pompcapaciteit' }, { p: 'Hogedrukpomp (HPFP, ' + hpfpInfo(profileOf(L.rec)).name + ')', a: lp ? 'pas na lagedruk-controle beoordelen' : (hpfpInfo(profileOf(L.rec)).weak ? 'laten controleren; upgrade bespreken met tuner' : 'laten controleren (al geüpgraded — kijk eerst naar lagedrukzijde en vraag)'), w: 'raildruk onder target' }].filter(Boolean),
       tuner: (hp || lp).tuner });
   }
 
@@ -1550,7 +1551,7 @@ RENDER.dashboard = async el => {
   } else h += noLogCard();
   // profile
   h += `<div class="grid g2"><div class="card"><div class="row"><h3 style="flex:1;margin:0">Voertuigprofiel</h3><button class="btn sm" data-act="go" data-to="settings">Aanpassen</button></div>
-    <dl class="kv" style="margin-top:10px"><dt>Auto</dt><dd>${esc(prof.model)}</dd><dt>Motor</dt><dd>${esc(prof.engine)}</dd><dt>Turbo</dt><dd>${esc(prof.turbo)}</dd><dt>Transmissie</dt><dd>${esc(prof.transmission)}</dd><dt>Brandstof</dt><dd>${esc(prof.fuel)}</dd><dt>Software</dt><dd>${esc(prof.software)}</dd><dt>Huidige map</dt><dd>${esc(prof.map)}</dd></dl>
+    <dl class="kv" style="margin-top:10px"><dt>Auto</dt><dd>${esc(prof.model)}</dd><dt>Motor</dt><dd>${esc(prof.engine)}</dd><dt>Turbo</dt><dd>${esc(prof.turbo)}</dd><dt>Transmissie</dt><dd>${esc(prof.transmission)}</dd><dt>Brandstof</dt><dd>${esc(prof.fuel)}</dd><dt>Brandstofpomp</dt><dd>${esc(hpfpInfo(prof).name)}</dd><dt>Software</dt><dd>${esc(prof.software)}</dd><dt>Huidige map</dt><dd>${esc(prof.map)}</dd></dl>
     <div class="chips" style="margin-top:10px">${(prof.mods || []).map(m => `<span class="chip" style="cursor:default">${esc(m)}</span>`).join('')}</div></div>
     <div class="card"><h3>Logs (${ST.logs.length})</h3>${ST.logs.length ? logListHTML(false) : '<p class="mut">Nog geen logs.</p>'}</div></div>`;
   el.innerHTML = h;
@@ -1766,6 +1767,7 @@ RENDER.graphs = async el => {
     const miss = graphMissing(g, s);
     h += `<div class="card"><div class="chead"><h4>${esc(g.t)}</h4>${miss ? '' : `<button class="btn sm" data-reset="${g.id}">Reset zoom</button>`}</div>` + (miss ? `<div class="notice small" style="margin:0">Niet beschikbaar in deze log — ontbrekend: ${esc(miss)}</div>` : `<div class="chartbox" data-g="${g.id}"><canvas id="cv-${g.id}"></canvas></div>`) + '</div>';
   });
+  h += corrCardHTML(L, s);
   el.innerHTML = h;
   bindPullSelect(el, L, 'gPull');
   bindReplay(el, L, full ? null : pull);
@@ -1791,6 +1793,7 @@ RENDER.graphs = async el => {
     lazyChart('graphs', box, () => { const ds = graphDatasets(g, s, scatter); charts[g.id] = addChart('graphs', $('#cv-' + g.id, el), { type: 'line', data: { datasets: ds }, options: chartOpts({ y: g.y(), y2: g.y2 && ds.some(d => d.yAxisID === 'y2') && g.y2() }) }); });
   });
   $$('[data-reset]', el).forEach(b => b.onclick = () => { const c = charts[b.dataset.reset]; if (c && c.resetZoom) c.resetZoom(); });
+  bindCorr(el, L, s);
 };
 
 /* ---------- Power estimation ---------- */
@@ -1832,6 +1835,7 @@ RENDER.power = async el => {
     <label class="f"><span>Rollenbank / correctienorm</span><input type="text" id="dyNote" value="${esc(dy.note || '')}" placeholder="bijv. Dynojet, DIN 70020"></label>
     <div class="row"><span class="sp"></span><button class="btn pri" id="dySave">Opslaan</button></div>
     ${(dy.hp || dy.whp) && pw.ok ? `<div class="notice small" style="margin-top:10px">Verschil schatting vs. rollenbank: ${dy.hp ? `motor ${((pw.methods[0].peakHp - dy.hp) / dy.hp * 100).toFixed(1)}%` : ''} ${dy.whp ? ` · wiel ${((pw.methods[0].peakWhp - dy.whp) / dy.whp * 100).toFixed(1)}%` : ''}</div>` : ''}</div>`;
+  h += fuelHeadroomHTML(L, pull);
   h += `<div class="notice small">Aannames voor de berekening (instelbaar onder Settings → Voertuigprofiel): massa ${prof.mass} kg, Cd ${prof.cd}, frontaal oppervlak ${prof.frontal} m², rolweerstand ${prof.crr}, aandrijflijnverlies ${prof.drivetrainLoss}%, eindoverbrenging ${prof.finalDrive}.</div>`;
   el.innerHTML = h;
   bindPullSelect(el, L, 'pPull');
@@ -2190,9 +2194,9 @@ RENDER.settings = async el => {
   let h = `<h2>Settings</h2>
   <div class="card accent"><div class="row"><h3 style="flex:1;margin:0">Voertuigprofiel</h3><select id="profSel" class="mapsel" style="width:auto">${ST.profiles.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
   <div class="row" style="margin:10px 0"><button class="btn sm" id="pNew">Nieuw profiel</button><button class="btn sm" id="pDup">Dupliceren</button><button class="btn sm dang" id="pDel" ${ST.profiles.length < 2 ? 'disabled' : ''}>Verwijderen</button></div>
-  <div class="fg c3">${inp('name', 'Profielnaam', p.name)}${inp('model', 'Auto', p.model)}${inp('engine', 'Motor', p.engine)}${inp('turbo', 'Turbo', p.turbo)}${inp('fuel', 'Brandstof', p.fuel)}${inp('software', 'Software', p.software)}${inp('map', 'Huidige map', p.map)}${inp('transmission', 'Transmissie', p.transmission)}</div>
+  <div class="fg c3">${inp('name', 'Profielnaam', p.name)}${inp('model', 'Auto', p.model)}${inp('engine', 'Motor', p.engine)}${inp('turbo', 'Turbo', p.turbo)}${inp('fuel', 'Brandstof', p.fuel)}${inp('software', 'Software', p.software)}${inp('map', 'Huidige map', p.map)}${inp('transmission', 'Transmissie', p.transmission)}<label class="f"><span>Hogedrukpomp (HPFP)</span><select data-pf="hpfpType">${Object.entries(HPFP_TYPES).map(([k, v]) => `<option value="${k}" ${(p.hpfpType || 'gen1') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
   <label class="f"><span>Modificaties (één per regel)</span><textarea data-pf="mods">${esc((p.mods || []).join('\n'))}</textarea></label>
-  <details class="acc"><summary>Aannames voor vermogensschatting</summary><div class="fg c3" style="margin-top:10px">${inp('mass', 'Massa incl. bestuurder (kg)', p.mass, 'number', 1)}${inp('cd', 'Cd', p.cd, 'number', 0.01)}${inp('frontal', 'Frontaal opp. (m²)', p.frontal, 'number', 0.01)}${inp('crr', 'Rolweerstand Crr', p.crr, 'number', 0.001)}${inp('rho', 'Luchtdichtheid (kg/m³)', p.rho, 'number', 0.01)}${inp('drivetrainLoss', 'Aandrijflijnverlies (%)', p.drivetrainLoss, 'number', 0.5)}${inp('finalDrive', 'Eindoverbrenging', p.finalDrive, 'number', 0.01)}${inp('tireCirc', 'Bandomtrek (m)', p.tireCirc, 'number', 0.01)}${inp('gearRatios', 'Versnellingsverhoudingen', p.gearRatios)}</div><p class="small mut">Standaardwaarden zijn indicatief voor een F30 340i met ZF 8HP — controleer ze voor jouw auto.</p></details>
+  <details class="acc"><summary>Aannames voor vermogensschatting</summary><div class="fg c3" style="margin-top:10px">${inp('mass', 'Massa incl. bestuurder (kg)', p.mass, 'number', 1)}${inp('cd', 'Cd', p.cd, 'number', 0.01)}${inp('frontal', 'Frontaal opp. (m²)', p.frontal, 'number', 0.01)}${inp('crr', 'Rolweerstand Crr', p.crr, 'number', 0.001)}${inp('rho', 'Luchtdichtheid (kg/m³)', p.rho, 'number', 0.01)}${inp('drivetrainLoss', 'Aandrijflijnverlies (%)', p.drivetrainLoss, 'number', 0.5)}${inp('finalDrive', 'Eindoverbrenging', p.finalDrive, 'number', 0.01)}${inp('injLimit', 'Injector duty limiet (%)', p.injLimit || 92, 'number', 1)}${inp('tireCirc', 'Bandomtrek (m)', p.tireCirc, 'number', 0.01)}${inp('gearRatios', 'Versnellingsverhoudingen', p.gearRatios)}</div><p class="small mut">Standaardwaarden zijn indicatief voor een F30 340i met ZF 8HP — controleer ze voor jouw auto.</p></details>
   <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn pri" id="pSave">Profiel opslaan</button></div></div>
   <div class="card"><h3>Analyse & weergave</h3><div class="fg c3">
    <label class="f"><span>Boost-eenheid grafieken</span><select data-s="boostUnit"><option value="bar" ${S.boostUnit === 'bar' ? 'selected' : ''}>bar</option><option value="psi" ${S.boostUnit === 'psi' ? 'selected' : ''}>psi</option></select></label>
@@ -2507,6 +2511,7 @@ RENDER.maint = async el => {
     <div class="row"><span class="sp"></span><button class="btn pri" id="mAdd">Toevoegen</button></div></div>`;
   h += `<div class="card"><div class="chead"><h4>Timing corrections per cilinder over tijd</h4></div><div class="chartbox" style="height:260px"><canvas id="cv-trend"></canvas></div><div class="legend-note">Slechtste correctie per cilinder in de geselecteerde pull van elke log, op datum. Verticale lijnen = onderhoud. Zie je na een bougie- of bobinewissel de lijn van die cilinder naar 0 gaan, dan heeft het geholpen.</div><div id="trendNote"></div></div>`;
   h += `<div class="card"><h3>Logboek (${M.length})</h3>${M.length ? M.map(m => `<div class="li row" style="padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap"><div style="flex:1;min-width:0"><b>${esc(m.type)}${m.cyl ? ' · cil. ' + esc(m.cyl) : ''}</b><div class="small mut">${new Date(m.date).toLocaleDateString('nl-NL')}${m.km ? ' · ' + fmtInt(+m.km) + ' km' : ''}${m.note ? ' · ' + esc(m.note) : ''}</div></div><button class="iconbtn" data-md="${m.id}" style="color:#ff8a8a">${svg('del')}</button></div>`).join('') : '<p class="mut">Nog geen onderhoud geregistreerd.</p>'}</div>`;
+  h += `<div class="card"><div class="chead"><h4>Klop-tijdlijn</h4><select id="ktScope" class="mapsel" style="width:auto"><option value="all">Alle logs</option><option value="active">Actieve log</option></select><select id="ktCyl" class="mapsel" style="width:auto"><option value="all">Alle cil.</option>${CYL.map(c => `<option value="${c}">Cil. ${c}</option>`).join('')}</select></div><div id="ktBox"><p class="small mut">Laden…</p></div></div>`;
   h += `<div class="card"><div class="chead"><h4>Klop-heatmap</h4><select id="hmScope" class="mapsel" style="width:auto"><option value="all">Alle logs</option><option value="active">Actieve log</option></select><select id="hmCyl" class="mapsel" style="width:auto"><option value="all">Alle cil.</option>${CYL.map(c => `<option value="${c}">Cil. ${c}</option>`).join('')}</select></div><div id="hmBox"></div></div>`;
   el.innerHTML = h;
   $('#mAdd', el).onclick = async () => {
@@ -2529,6 +2534,8 @@ RENDER.maint = async el => {
   }
   const drawHM = async () => { $('#hmBox', el).innerHTML = await heatmapHTML($('#hmScope', el).value, $('#hmCyl', el).value); };
   $('#hmScope', el).onchange = drawHM; $('#hmCyl', el).onchange = drawHM; drawHM();
+  const drawKT = async () => { $('#ktBox', el).innerHTML = await knockTimelineHTML($('#ktScope', el).value, $('#ktCyl', el).value); };
+  $('#ktScope', el).onchange = drawKT; $('#ktCyl', el).onchange = drawKT; drawKT();
 };
 
 /* ---------- 6. Knock heatmap (rpm × load) ---------- */
@@ -2572,6 +2579,166 @@ function matchPull(L, ref) {
   if (cur && cur.gear === ref.gear) return cur;
   const same = L.pulls.filter(p => p.gear === ref.gear).sort((a, b) => Math.min(b.rpmEnd, ref.rpmEnd) - Math.max(b.rpmStart, ref.rpmStart) - (Math.min(a.rpmEnd, ref.rpmEnd) - Math.max(a.rpmStart, ref.rpmStart)));
   return same[0] || cur;
+}
+
+/* =========================================================
+   Correlation explorer, knock timeline, fuel headroom, HPFP type
+   ========================================================= */
+
+/* ---------- HPFP type ---------- */
+const HPFP_TYPES = { gen1: 'Gen 1 HPFP (standaard)', tu: 'B58TU HPFP (upgrade)', aftermarket: 'Aftermarket HPFP (high-flow)' };
+function hpfpInfo(prof) {
+  const t = (prof && prof.hpfpType) || 'gen1';
+  const map = {
+    gen1: { name: HPFP_TYPES.gen1, weak: true, note: 'De Gen 1 HPFP is een bekende beperking bij meer luchtmassa: de pomp kan de vraag dan niet altijd bijhouden.' },
+    tu: { name: HPFP_TYPES.tu, weak: false, note: 'Met de B58TU HPFP-upgrade heb je meer capaciteit dan de Gen 1 pomp; een inzakkende raildruk wijst dan eerder op de lagedrukzijde of een zeer hoge vraag.' },
+    aftermarket: { name: HPFP_TYPES.aftermarket, weak: false, note: 'Met een aftermarket high-flow HPFP is de hogedrukzijde ruim bemeten; kijk bij drukverlies eerst naar de lagedrukzijde.' }
+  };
+  return map[t] || map.gen1;
+}
+
+/* ---------- Channels for correlation ---------- */
+function chan(s, key) {
+  if (key === 'corr_worst') { const ck = corrKeysOf(s); if (!ck.length) return null; return Float64Array.from({ length: s._n }, (_, i) => Math.min(...ck.map(k => isNum(s[k][i]) ? s[k][i] : 0))); }
+  if (key === 'ign_mean') { const ik = ignKeysOf(s); if (ik.length) return Float64Array.from({ length: s._n }, (_, i) => mean(ik.map(k => s[k][i]))); return has(s, 'ign_avg') ? s.ign_avg : null; }
+  return has(s, key) ? s[key] : null;
+}
+function chanLabel(key) { return key === 'corr_worst' ? 'Slechtste timing correction' : key === 'ign_mean' ? 'Ontsteking (gem. cil.)' : (P[key] ? P[key].l : key); }
+function chanUnit(key) { return key === 'corr_worst' || key === 'ign_mean' ? '°' : (P[key] ? P[key].u : ''); }
+const CORR_ORDER = ['corr_worst', 'ign_mean', 'iat', 'cat', 'boost_act', 'wgdc', 'ewg', 'load_act', 'airmass', 'torque', 'rpm', 'lambda_act', 'hpfp_act', 'lpfp_act', 'inj_dc', 'coolant', 'oil', 'egt', 'amb_press', 'amb_temp', 'speed', 'pedal', 'throttle'];
+function corrChannels(s) { return CORR_ORDER.filter(k => chan(s, k)); }
+function pearson(xs, ys) {
+  let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, n = 0;
+  for (let i = 0; i < xs.length; i++) { const x = xs[i], y = ys[i]; if (!isNum(x) || !isNum(y)) continue; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; n++; }
+  if (n < 5) return { r: NaN, n, slope: NaN, intercept: NaN };
+  const cov = sxy - sx * sy / n, vx = sxx - sx * sx / n, vy = syy - sy * sy / n;
+  const r = vx > 0 && vy > 0 ? cov / Math.sqrt(vx * vy) : NaN;
+  const slope = vx > 0 ? cov / vx : NaN; const intercept = (sy - slope * sx) / n;
+  return { r, n, slope, intercept, xmin: Math.min(...xs.filter(isNum)), xmax: Math.max(...xs.filter(isNum)) };
+}
+function rLabel(r) { const a = Math.abs(r); if (!isNum(r)) return ['—', 'onvoldoende data']; if (a < 0.2) return ['geen verband', 'mut']; if (a < 0.4) return ['zwak verband', 'mut']; if (a < 0.6) return ['matig verband', 'warn']; if (a < 0.8) return ['sterk verband', 'warn']; return ['zeer sterk verband', 'bad']; }
+function rpmColor(v, lo, hi) { const t = hi > lo ? clamp((v - lo) / (hi - lo), 0, 1) : 0.5; const h = 210 - 210 * t; return `hsl(${h},85%,58%)`; }
+
+function corrCardHTML(L, s) {
+  const chs = corrChannels(s);
+  if (chs.length < 2) return '';
+  const def = ST.corr || (ST.corr = { x: chs.includes('iat') ? 'iat' : chs[0], y: chs.includes('corr_worst') ? 'corr_worst' : chs[1] });
+  if (!chs.includes(def.x)) def.x = chs[0]; if (!chs.includes(def.y)) def.y = chs.find(k => k !== def.x) || chs[0];
+  const opt = sel => chs.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(chanLabel(k))}</option>`).join('');
+  const presets = [['iat', 'corr_worst', 'IAT → klopregeling'], ['boost_act', 'ign_mean', 'Boost → ontsteking'], ['load_act', 'corr_worst', 'Load → klopregeling'], ['rpm', 'hpfp_act', 'RPM → raildruk'], ['iat', 'hpfp_act', 'IAT → raildruk']].filter(([a, b]) => chs.includes(a) && chs.includes(b));
+  return `<div class="card"><div class="chead"><h4>Verbanden-verkenner</h4></div>
+    <p class="small mut" style="margin-top:0">Zet twee gemeten waarden tegen elkaar om te zien of ze samenhangen (bijv. of warmere inlaatlucht meer klopregeling geeft). Elk punt is een meetmoment, gekleurd op toerental (blauw = laag, rood = hoog).</p>
+    ${presets.length ? `<div class="chips" style="margin-bottom:10px">${presets.map(([a, b, l]) => `<span class="chip" data-px="${a}" data-py="${b}">${esc(l)}</span>`).join('')}</div>` : ''}
+    <div class="fg"><label class="f"><span>X-as (horizontaal)</span><select id="corrX">${opt(def.x)}</select></label><label class="f"><span>Y-as (verticaal)</span><select id="corrY">${opt(def.y)}</select></label></div>
+    <div id="corrVerdict"></div><div class="chartbox" style="height:300px"><canvas id="cv-correl"></canvas></div>
+    <div class="legend-note">De lijn is de trend (lineaire regressie). Verband is geen bewijs van oorzaak, maar wel een aanwijzing om met je tuner te bespreken.</div></div>`;
+}
+function bindCorr(el, L, s) {
+  const card = $('#cv-correl', el); if (!card) return;
+  let chart;
+  const draw = () => {
+    const kx = $('#corrX', el).value, ky = $('#corrY', el).value; ST.corr = { x: kx, y: ky };
+    const ax = chan(s, kx), ay = chan(s, ky), rpm = s.rpm;
+    const pts = [], xs = [], ys = []; const step = Math.max(1, Math.floor(s._n / 1500));
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < s._n; i += step) { if (!isNum(ax[i]) || !isNum(ay[i])) continue; const r = isNum(rpm[i]) ? rpm[i] : 0; lo = Math.min(lo, r); hi = Math.max(hi, r); }
+    for (let i = 0; i < s._n; i += step) { if (!isNum(ax[i]) || !isNum(ay[i])) continue; pts.push({ x: ax[i], y: ay[i], c: rpmColor(rpm[i], lo, hi) }); xs.push(ax[i]); ys.push(ay[i]); }
+    const st = pearson(xs, ys); let [lab, cls] = rLabel(st.r);
+    const uniq = a => new Set(a.map(v => Math.round(v * 1000) / 1000)).size;
+    const ux = uniq(xs), uy = uniq(ys); const lowVar = ux < 5 || uy < 5;
+    if (lowVar && isNum(st.r)) { lab = 'niet betrouwbaar (te weinig variatie)'; cls = 'mut'; }
+    const line = isNum(st.slope) ? [{ x: st.xmin, y: st.intercept + st.slope * st.xmin }, { x: st.xmax, y: st.intercept + st.slope * st.xmax }] : [];
+    $('#corrVerdict', el).innerHTML = `<div class="notice ${cls === 'bad' ? 'bad' : cls === 'warn' ? 'warn' : ''} small" style="margin:0 0 10px"><b>${isNum(st.r) ? 'r = ' + st.r.toFixed(2) : 'r = —'} · ${lab}</b>${isNum(st.r) && !lowVar ? ` — ${st.r > 0 ? 'hogere ' + esc(chanLabel(kx)).toLowerCase() + ' gaat samen met hogere ' + esc(chanLabel(ky)).toLowerCase() : 'hogere ' + esc(chanLabel(kx)).toLowerCase() + ' gaat samen met lagere ' + esc(chanLabel(ky)).toLowerCase()}` : (lowVar ? '' : ' — te weinig overlappende meetpunten')} <span class="mut">(${st.n} punten)</span>${lowVar ? `<br><span>${esc(ux < 5 ? chanLabel(kx) : chanLabel(ky))} heeft maar ${Math.min(ux, uy)} verschillende waarden in deze ${ST.settings && L.rec.graphFull ? 'log' : 'pull'} — dan zegt de r-waarde weinig. Kies "Volledige log" bovenaan of vergelijk over meerdere logs.</span>` : ''}</div>`;
+    if (chart) { chart.destroy(); ST.charts.graphs = (ST.charts.graphs || []).filter(c => c !== chart); }
+    const o = chartOpts({ x: 'lin', y: chanLabel(ky) + (chanUnit(ky) ? ' [' + chanUnit(ky) + ']' : '') });
+    o.scales.x = { type: 'linear', title: { display: true, text: chanLabel(kx) + (chanUnit(kx) ? ' [' + chanUnit(kx) + ']' : ''), color: '#9b9ba6' }, ticks: { color: '#9b9ba6', maxTicksLimit: 7 }, grid: { color: '#24242a' } };
+    o.plugins.legend.display = false; o.plugins.zoom = undefined; o.interaction = { mode: 'nearest', intersect: true };
+    o.plugins.tooltip.callbacks = { title: () => '', label: c => `${chanLabel(kx)}: ${c.parsed.x.toFixed(2)} · ${chanLabel(ky)}: ${c.parsed.y.toFixed(2)}` };
+    chart = addChart('graphs', card, { type: 'scatter', data: { datasets: [
+      { type: 'scatter', data: pts, pointRadius: 2.4, pointHoverRadius: 5, backgroundColor: pts.map(p => p.c), borderWidth: 0 },
+      { type: 'line', data: line, borderColor: '#f4f4f5', borderWidth: 2, borderDash: [6, 4], pointRadius: 0 }
+    ] }, options: o });
+  };
+  $('#corrX', el).onchange = draw; $('#corrY', el).onchange = draw;
+  $$('.chip[data-px]', el).forEach(c => c.onclick = () => { $('#corrX', el).value = c.dataset.px; $('#corrY', el).value = c.dataset.py; draw(); });
+  draw();
+}
+
+/* ---------- Fuel headroom ---------- */
+function fuelHeadroomHTML(L, pull) {
+  const prof = profileOf(L.rec), hpI = hpfpInfo(prof), T = ST.settings.th;
+  if (!pull) return '';
+  const s = pullSlice(L, pull), n = s._n;
+  const rows = []; let head = null, cap = null; const basis = [];
+  const sevOf = x => x >= 20 ? 'green' : x >= 8 ? 'orange' : 'red';
+  if (has(s, 'inj_dc')) {
+    let mx = 0, at = 0; for (let i = 0; i < n; i++) if (s.inj_dc[i] > mx) { mx = s.inj_dc[i]; at = i; }
+    const lim = clamp(+prof.injLimit || 92, 60, 100);
+    const extra = mx > 0 ? Math.max(0, (lim / mx - 1) * 100) : NaN;
+    head = extra;
+    rows.push({ l: 'Injector duty cycle', v: mx.toFixed(1) + '%', sub: `piek bij ${fmtInt(isNum(s.rpm[at]) ? s.rpm[at] : NaN)} rpm · limiet ${lim}% · nog ±${Math.round(extra)}% ruimte`, sev: sevOf(extra) });
+    basis.push('injector duty cycle');
+  }
+  if (has(s, 'hpfp_act') && has(s, 'hpfp_tgt')) {
+    let worst = 0, at = 0; for (let i = 0; i < n; i++) { const t = s.hpfp_tgt[i]; if (!(t > 20)) continue; const d = (t - s.hpfp_act[i]) / t * 100; if (d > worst) { worst = d; at = i; } }
+    const sev = worst >= T.hpfpDropR ? 'red' : worst >= T.hpfpDropO ? 'orange' : 'green';
+    if (sev === 'red') cap = 0; else if (sev === 'orange') cap = 5;
+    rows.push({ l: 'Raildruk vs target', v: worst.toFixed(1) + '% onder target', sub: `laagste bij ${fmtInt(isNum(s.rpm[at]) ? s.rpm[at] : NaN)} rpm${sev === 'green' ? ' · pomp houdt de druk vast' : ' · pomp haalt de druk niet'}`, sev });
+    basis.push('raildruk vs target');
+  } else if (has(s, 'hpfp_act')) {
+    const rpm = s.rpm; let mx = -Infinity, mn = Infinity; for (let i = 0; i < n; i++) if (rpm[i] >= T.boostMinRpm && isNum(s.hpfp_act[i])) { mx = Math.max(mx, s.hpfp_act[i]); mn = Math.min(mn, s.hpfp_act[i]); }
+    if (isNum(mn) && isFinite(mn)) { const sag = (mx - mn) / mx * 100; rows.push({ l: 'Raildruk (geen target gelogd)', v: `${fmtInt(mn)}–${fmtInt(mx)} bar`, sub: `inzakking ${sag.toFixed(0)}% onder vollast (indicatief)`, sev: sag >= 15 ? 'orange' : 'green' }); basis.push('raildruk (indicatief)'); }
+  }
+  if (head !== null && cap !== null) head = Math.min(head, cap);
+  let h = `<div class="card"><div class="row"><h3 style="flex:1;margin:0">Brandstof-reserve</h3><span class="badge b-gray">${esc(hpI.name)}</span></div>`;
+  if (head !== null && isNum(head)) {
+    const sv = sevOf(head), col = `var(--${sv === 'green' ? 'ok' : sv === 'orange' ? 'warn' : 'bad'})`;
+    h += `<div style="margin:10px 0"><div class="row" style="justify-content:space-between"><span class="small mut">Nog meer brandstof mogelijk</span><b style="color:${col};font-size:20px">±${Math.round(head)}%</b></div><div class="bar-score" style="height:12px"><i style="width:${Math.min(100, Math.round(head * 2))}%;background:${col}"></i></div><div class="small mut" style="margin-top:4px">${sv === 'green' ? 'Ruim: er is nog duidelijk marge.' : sv === 'orange' ? 'Krap: nog wat marge, maar niet veel.' : 'Aan de grens: weinig of geen marge meer.'} Volle balk = 50% of meer.</div></div>`;
+  }
+  if (!rows.length) h += `<div class="notice warn small" style="margin:10px 0 0">Nog niet te berekenen voor deze log. Log <b>Injector duty cycle</b> en <b>Rail pressure target</b> in MHD; dan toont de app hoeveel brandstofmarge je nog hebt.</div>`;
+  else {
+    h += `<div class="tw" style="margin-top:8px"><table><thead><tr><th>Meting</th><th class="n">Waarde</th><th>Status</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.l)}<div class="mut small">${esc(r.sub)}</div></td><td class="n"><b>${esc(r.v)}</b></td><td>${badge(r.sev, r.sev === 'green' ? 'RUIM' : r.sev === 'orange' ? 'KRAP' : 'AAN GRENS')}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  h += `<div class="notice small" style="margin-top:10px">${esc(hpI.note)} De marge zegt hoeveel brandstofcapaciteit je nog over lijkt te hebben voor meer vermogen. Het is een schatting uit de log, geen garantie — bespreek grotere stappen met je tuner.</div></div>`;
+  return h;
+}
+
+/* ---------- Knock timeline across logs ---------- */
+async function knockEvents(scope, cylFilter) {
+  const ids = scope === 'active' ? [ST.activeId] : [...ST.logs].sort((a, b) => a.logDate - b.logDate).map(l => l.id);
+  const all = []; const T = ST.settings.th;
+  for (const id of ids) {
+    let L; try { L = await getLog(id); } catch (e) { continue; } if (!L) continue;
+    const p = curPull(L); const s = pullSlice(L, p); if (!p) continue;
+    const ck = corrKeysOf(s); if (!ck.length) continue;
+    ck.forEach(k => {
+      const cyl = P[k].cyl; if (cylFilter !== 'all' && +cylFilter !== cyl) return;
+      let i = 0;
+      while (i < s._n) {
+        if (s[k][i] > T.corrO) { i++; continue; }
+        let j = i, worst = s[k][i], wi = i;
+        while (j + 1 < s._n && s[k][j + 1] <= T.corrO + 0.01) { j++; if (s[k][j] < worst) { worst = s[k][j]; wi = j; } }
+        all.push({ id, version: L.rec.version, date: L.rec.logDate, cyl, worst, rpm: isNum(s.rpm[wi]) ? Math.round(s.rpm[wi]) : null, dur: s.time ? (s.time[j] - s.time[i]) : null });
+        i = j + 1;
+      }
+    });
+  }
+  return all;
+}
+async function knockTimelineHTML(scope, cyl) {
+  const ev = await knockEvents(scope, cyl);
+  if (!ev.length) return '<p class="small mut">Geen klopgebeurtenissen gevonden (of geen timing corrections per cilinder gelogd).</p>';
+  const T = ST.settings.th;
+  const byCyl = {}; CYL.forEach(c => byCyl[c] = []); ev.forEach(e => byCyl[e.cyl].push(e));
+  let h = `<div class="kpis" style="margin-bottom:10px">${CYL.filter(c => byCyl[c].length).map(c => { const w = Math.min(...byCyl[c].map(e => e.worst)); const logs = new Set(byCyl[c].map(e => e.id)).size; return `<div class="kpi"><span>Cilinder ${c}</span><b style="color:${w <= T.corrR ? 'var(--bad)' : 'var(--warn)'}">${byCyl[c].length}×</b><i>slechtste ${w.toFixed(1)}° · ${logs} log(s)</i></div>`; }).join('')}</div>`;
+  const byLog = {}; ev.forEach(e => (byLog[e.id] = byLog[e.id] || []).push(e));
+  const order = [...ST.logs].sort((a, b) => b.logDate - a.logDate);
+  h += order.filter(l => byLog[l.id]).map(l => {
+    const es = byLog[l.id].sort((a, b) => a.worst - b.worst);
+    return `<details class="acc" style="border-top:1px solid var(--line);padding:8px 0"><summary>${esc(l.version)} <span class="mut small">· ${new Date(l.logDate).toLocaleDateString('nl-NL')} · ${es.length} gebeurtenis(sen)</span></summary><div class="tw" style="margin-top:6px"><table><thead><tr><th>Cil.</th><th class="n">RPM</th><th class="n">Graden</th>${es[0].dur != null ? '<th class="n">Duur</th>' : ''}</tr></thead><tbody>${es.map(e => `<tr><td>${e.cyl}</td><td class="n">${fmtInt(e.rpm)}</td><td class="n" style="color:${e.worst <= T.corrR ? 'var(--bad)' : 'var(--warn)'}"><b>${e.worst.toFixed(2)}°</b></td>${e.dur != null ? `<td class="n">${e.dur.toFixed(2)} s</td>` : ''}</tr>`).join('')}</tbody></table></div></details>`;
+  }).join('');
+  h += `<p class="small mut">Een gebeurtenis = een aaneengesloten stuk waarin de klopregeling op die cilinder ≤ ${T.corrO}° terugnam, in de geselecteerde pull van elke log. Zo zie je of het na onderhoud minder wordt of terugkeert.</p>`;
+  return h;
 }
 </script>
 </body>
