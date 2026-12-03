@@ -295,7 +295,7 @@ const DEFAULT_PROFILE = {
 };
 const VERSION_PRESETS = ['Stock / Original', 'Base Map', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Final Tune'];
 const DEFAULT_SETTINGS = {
-  boostUnit: 'bar', lambdaUnit: 'afr', stoichAFR: 14.7, wotPedal: 90, minPullSec: 1.5, minPullRpmSpan: 1200,
+  boostUnit: 'bar', lambdaUnit: 'afr', powerStd: 'din', stoichAFR: 14.7, wotPedal: 90, minPullSec: 1.5, minPullRpmSpan: 1200,
   boostMode: 'auto', corrSign: 'auto', compareStep: 100,
   th: {
     boostUnderO: 0.15, boostUnderR: 0.30, boostOverO: 0.15, boostOverR: 0.30, boostMinRpm: 3000, boostMinSamples: 3,
@@ -304,19 +304,19 @@ const DEFAULT_SETTINGS = {
     lamLeanO: 0.04, lamLeanR: 0.08, lamRichO: 0.08, lamWotMax: 0.92,
     hpfpDropO: 10, hpfpDropR: 20, hpfpMinO: 150, hpfpMinR: 110,
     lpfpMinO: 4.0, lpfpMinR: 3.0,
-    iatO: 50, iatR: 60, iatRiseO: 10,
+    iatO: 50, iatR: 60, iatRiseO: 10, egtO: 950, egtR: 1000, spoolRate: 0.05,
     thrO: 85, thrR: 60,
     loadDevO: 15, loadDevR: 30, loadDropO: 12,
     cmpIat: 10, cmpIatBad: 20, cmpAmb: 10, cmpAmbBad: 20, cmpOverlap: 2000, cmpOverlapBad: 1000
   }
 };
 const TH_META = [
-  ['Boost', [['boostUnderO', 'Undershoot oranje', 'bar'], ['boostUnderR', 'Undershoot rood', 'bar'], ['boostOverO', 'Overshoot oranje', 'bar'], ['boostOverR', 'Overshoot rood', 'bar'], ['boostMinRpm', 'Beoordelen vanaf', 'rpm'], ['boostMinSamples', 'Min. aaneengesloten samples', '#']]],
+  ['Boost', [['boostUnderO', 'Undershoot oranje', 'bar'], ['boostUnderR', 'Undershoot rood', 'bar'], ['boostOverO', 'Overshoot oranje', 'bar'], ['boostOverR', 'Overshoot rood', 'bar'], ['boostMinRpm', 'Beoordelen vanaf', 'rpm'], ['boostMinSamples', 'Min. aaneengesloten samples', '#'], ['spoolRate', 'Spool: boost stijgt nog met ≥', 'bar/s']]],
   ['WGDC', [['wgdcO', 'Hoge WGDC oranje', '%'], ['wgdcR', 'Hoge WGDC rood', '%']]],
   ['Ontsteking', [['corrO', 'Timing correction oranje', '° (≤)'], ['corrR', 'Timing correction rood', '° (≤)'], ['spreadO', 'Spreiding cilinders oranje', '°'], ['spreadR', 'Spreiding cilinders rood', '°']]],
   ['Lambda', [['lamLeanO', 'Armer dan target oranje', 'λ'], ['lamLeanR', 'Armer dan target rood', 'λ'], ['lamRichO', 'Rijker dan target oranje', 'λ'], ['lamWotMax', 'Max λ vollast (zonder target)', 'λ']]],
   ['Brandstofdruk', [['hpfpDropO', 'HPFP onder target oranje', '%'], ['hpfpDropR', 'HPFP onder target rood', '%'], ['hpfpMinO', 'HPFP minimum oranje (zonder target)', 'bar'], ['hpfpMinR', 'HPFP minimum rood (zonder target)', 'bar'], ['lpfpMinO', 'LPFP minimum oranje', 'bar'], ['lpfpMinR', 'LPFP minimum rood', 'bar']]],
-  ['Temperatuur', [['iatO', 'IAT oranje', '°C'], ['iatR', 'IAT rood', '°C'], ['iatRiseO', 'IAT-stijging tijdens pull', '°C']]],
+  ['Temperatuur', [['iatO', 'IAT oranje', '°C'], ['iatR', 'IAT rood', '°C'], ['iatRiseO', 'IAT-stijging tijdens pull', '°C'], ['egtO', 'EGT (berekend) oranje', '°C'], ['egtR', 'EGT (berekend) rood', '°C']]],
   ['Gasklep & belasting', [['thrO', 'Gasklep sluit oranje (<)', '%'], ['thrR', 'Gasklep sluit rood (<)', '%'], ['loadDevO', 'Load act vs req oranje', '%'], ['loadDevR', 'Load act vs req rood', '%'], ['loadDropO', 'Load-dip tijdens pull', '%']]],
   ['Logvergelijking', [['cmpIat', 'IAT-verschil beperkt', '°C'], ['cmpIatBad', 'IAT-verschil onbetrouwbaar', '°C'], ['cmpAmb', 'Omgevingstemp. verschil beperkt', '°C'], ['cmpAmbBad', 'Omgevingstemp. onbetrouwbaar', '°C'], ['cmpOverlap', 'RPM-overlap minimaal (eerlijk)', 'rpm'], ['cmpOverlapBad', 'RPM-overlap minimaal (beperkt)', 'rpm']]]
 ];
@@ -337,7 +337,7 @@ const P = {
   boost_tgt: { l: 'Boost target', c: 'Boost', u: 'bar', re: [/^boost.*(target|tgt|setpoint|soll|spec|desired)/, /^boost.*req/, /^(target|tgt|desired) boost/, /charge ?press.*(target|setpoint|soll)/, /^laaddruk.*(target|doel)/], ex: [/limit|max|dev|error/] },
   wgdc: { l: 'WGDC', c: 'Boost', u: '%', re: [/^wgdc.*\b(after|pid|final|actual)\b/, /^wgdc(?!.*(base|target|ff|feed))/, /waste ?gate.*(duty|dc)/, /^wastegate/, /^wg ?dc/], ex: [/factor|base|target|feed|\bff\b|distribution/] },
   airmass: { l: 'Air mass / MAF', c: 'Motor', u: 'kg/h', re: [/^air ?mass(?!.*(target|req|des))/, /^maf\b/, /mass ?air ?flow/, /^luchtmassa/, /^air ?flow/], ex: [/target|req|desired|model|per cyl/] },
-  torque: { l: 'Calculated torque', c: 'Motor', u: 'Nm', re: [/^torque.*(calc|act|actual|engine|ist)/, /^(calc|calculated|actual|engine) torque/, /^torque\b(?!.*(req|target|limit|max|driver|trans|des|loss))/, /^koppel/], ex: [/req|target|limit|max|driver|trans|desired|loss|soll/] },
+  torque: { l: 'Calculated torque', c: 'Motor', u: 'Nm', exExtra: 1, re: [/^torque.*(calc|act|actual|engine|ist)/, /^(calc|calculated|actual|engine) torque/, /^torque\b(?!.*(req|target|limit|max|driver|trans|des|loss))/, /^koppel/], ex: [/req|target|limit|\blim\b|max|driver|trans|desired|loss|soll/] },
   ign_avg: { l: 'Ignition timing', c: 'Ontsteking', u: '°', re: [/^(ign(ition)?\.? ?)?timing\.? ?(avg|average|act|actual)?$/, /^ign(ition)?\.? ?(timing|angle|adv)(?!.*(cyl|cor|corr|\d))/, /^spark ?adv/, /^ontsteking(?!.*(cyl|cil|corr))/, /timing avg/], ex: [/cyl|cor|corr|knock|retard|target|base/] },
   lambda_act: { l: 'Lambda / AFR actual', c: 'Brandstof', u: 'λ', re: [/^lambda.*(bank ?1|b1|act|actual|ist)/, /^lambda\b(?!.*(target|req|tgt|soll|spec|bank ?2|b2|des))/, /^afr\b(?!.*(target|req|tgt|bank ?2|des))/, /^afr.*bank ?1/, /wideband/, /^o2.*(bank ?1|b1)/], ex: [/target|req|tgt|soll|spec|desired|bank ?2|b2|integrator|trim|adapt/] },
   lambda_act2: { l: 'Lambda / AFR bank 2', c: 'Brandstof', u: 'λ', re: [/^lambda.*(bank ?2|b2)/, /^afr.*(bank ?2|b2)/], ex: [/target|req|tgt|soll|spec|desired|trim|adapt/] },
@@ -357,6 +357,12 @@ const P = {
   oil: { l: 'Olietemperatuur', c: 'Temperatuur', u: '°C', re: [/^(engine ?)?oil ?temp/, /olietemp/], ex: [/trans|gear/] },
   amb_press: { l: 'Ambient pressure', c: 'Overig', u: 'bar', re: [/^amb\.? ?press/, /ambient.*press/, /^baro/, /atmos.*press/, /omgevingsdruk/] },
   amb_temp: { l: 'Omgevingstemp.', c: 'Temperatuur', u: '°C', re: [/^amb\.? ?temp/, /ambient.*temp/, /outside.*temp/, /^ambient ?air/, /buitentemp/, /omgevingstemp/] },
+  boost_dev_log: { l: 'Boost deviation (gelogd)', c: 'Boost', u: 'bar', re: [/^boost ?dev/, /^charge ?press.*dev/] },
+  boost_mani: { l: 'Boost manifold (na gasklep)', c: 'Boost', u: 'bar', re: [/^boost ?\(?mani/, /^boost.*manifold/, /^manifold ?boost/], ex: [/target|dev/] },
+  ewg: { l: 'Wastegate-positie (EWG)', c: 'Boost', u: 'mm', re: [/\bewg\b/, /waste ?gate.*pos/, /^wg ?pos/], ex: [/target|req/] },
+  torque_lim: { l: 'Torque limit (actief)', c: 'Motor', u: '', re: [/^torque ?lim(it)?\.? ?1?\b(?!.*index)/], ex: [/index/] },
+  torque_lim_idx: { l: 'Torque Limit Index', c: 'Motor', u: '', re: [/torque ?limit ?index/, /torque ?lim.*idx/] },
+  egt: { l: 'Uitlaatgastemp. (berekend)', c: 'Temperatuur', u: '°C', re: [/exhaust ?gas.*temp/, /^egt\b/, /uitlaatgas/] },
   knock: { l: 'Knock (algemeen)', c: 'Ontsteking', u: '', re: [/^knock(?!.*cyl)/], ex: [/cyl ?\d/] }
 };
 CYL.forEach(n => {
@@ -367,10 +373,10 @@ CYL.forEach(n => {
     re: [new RegExp(`^(cyl(inder)?|cil(inder)?)\\.? ?${n}\\b.*(cor|corr|retard|knock ?ret|kr\\b)`), new RegExp(`(timing ?cor+|corr|knock ?(retard|corr)|retard|kr).*(cyl(inder)?|cil(inder)?)\\.? ?${n}\\b`)] };
 });
 // Assignment priority (targets/specific before generic)
-const ASSIGN_ORDER = ['time', 'rpm', 'boost_tgt', 'boost_act', 'wgdc', 'load_req', 'load_act', 'pedal', 'throttle', 'gear', 'speed', 'airmass', 'torque',
+const ASSIGN_ORDER = ['time', 'rpm', 'boost_dev_log', 'boost_tgt', 'boost_act', 'boost_mani', 'ewg', 'wgdc', 'load_req', 'load_act', 'pedal', 'throttle', 'gear', 'speed', 'airmass', 'torque', 'torque_lim_idx', 'torque_lim',
   ...CYL.map(n => 'cor_cyl' + n), ...CYL.map(n => 'ign_cyl' + n), 'ign_avg', 'knock',
   'lambda_tgt', 'lambda_act2', 'lambda_act', 'hpfp_tgt', 'hpfp_act', 'lpfp_tgt', 'lpfp_act', 'inj_dc', 'inj_time', 'ltft', 'stft', 'ethanol',
-  'cat', 'iat', 'coolant', 'oil', 'amb_press', 'amb_temp'];
+  'egt', 'cat', 'iat', 'coolant', 'oil', 'amb_press', 'amb_temp'];
 const CATS = ['Boost', 'Motor', 'Ontsteking', 'Brandstof', 'Temperatuur', 'Overig'];
 
 /* =========================================================
@@ -520,8 +526,8 @@ function parseCSV(text, opts = {}) {
   for (const [key, c] of Object.entries(assigned)) {
     const a = arr(c); const u = getUnit(c); let note = units[c] || '—';
     if (key === 'time') { if (/^ms/.test(u)) { for (let i = 0; i < a.length; i++) a[i] /= 1000; note = 'ms → s'; } }
-    else if (['boost_act', 'boost_tgt', 'hpfp_act', 'hpfp_tgt', 'lpfp_act', 'lpfp_tgt', 'amb_press'].includes(key)) note = pressToBar(a, u, key) + (u ? ` (${units[c]})` : '');
-    else if (['iat', 'cat', 'coolant', 'oil', 'amb_temp'].includes(key)) {
+    else if (['boost_act', 'boost_tgt', 'boost_mani', 'boost_dev_log', 'hpfp_act', 'hpfp_tgt', 'lpfp_act', 'lpfp_tgt', 'amb_press'].includes(key)) note = pressToBar(a, u, key) + (u ? ` (${units[c]})` : '');
+    else if (['iat', 'cat', 'coolant', 'oil', 'amb_temp', 'egt'].includes(key)) {
       if (/f$/.test(u) || u === '°f' || u === 'degf') { for (let i = 0; i < a.length; i++) a[i] = (a[i] - 32) * 5 / 9; note = '°F → °C'; }
       else if (u === 'k') { for (let i = 0; i < a.length; i++) a[i] -= 273.15; note = 'K → °C'; }
       else note = units[c] ? units[c] + ' (°C)' : 'eenheid onbekend, °C aangenomen';
@@ -565,7 +571,7 @@ function parseCSV(text, opts = {}) {
     } else reason = 'handmatig ingesteld';
     meta.boostMode = mode; meta.boostReason = reason;
     if (mode === 'absolute') {
-      for (const k of ['boost_act', 'boost_tgt']) {
+      for (const k of ['boost_act', 'boost_tgt', 'boost_mani']) {
         const a = data[k]; if (!a) continue;
         for (let i = 0; i < a.length; i++) a[i] -= (data.amb_press && isNum(data.amb_press[i]) && data.amb_press[i] > 0.5) ? data.amb_press[i] : 1.013;
         conv[k].note += data.amb_press ? ' · absoluut − omgevingsdruk' : ' · absoluut − 1.013 bar (geen omgevingsdruk in log)';
@@ -780,19 +786,47 @@ function analyze(L, pull, S) {
       for (let i = 0; i <= n; i++) {
         const ok = i < n && rpm[i] >= T.boostMinRpm && cond(i);
         if (ok) { if (start < 0) { start = i; worstI = i; } else if (Math.abs(s.boost_act[i] - s.boost_tgt[i]) > Math.abs(s.boost_act[worstI] - s.boost_tgt[worstI])) worstI = i; }
-        else if (start >= 0) { const len = i - start; if (len >= T.boostMinSamples) { const v = s.boost_act[worstI] - s.boost_tgt[worstI]; if (!best || Math.abs(v) > Math.abs(best.val)) best = { i: worstI, len, val: v }; } start = -1; }
+        else if (start >= 0) { const len = i - start; if (len >= T.boostMinSamples) { const v = s.boost_act[worstI] - s.boost_tgt[worstI]; if (!best || Math.abs(v) > Math.abs(best.val)) best = { i: worstI, len, val: v, a: start, b: i - 1 }; } start = -1; }
       }
       return best;
     };
     const under = run(i => s.boost_tgt[i] - s.boost_act[i] >= T.boostUnderO);
     const over = run(i => s.boost_act[i] - s.boost_tgt[i] >= T.boostOverO);
     if (under) {
-      const sev = -under.val >= T.boostUnderR ? 'red' : 'orange';
       const wg = has(s, 'wgdc') ? s.wgdc[under.i] : NaN;
-      add({ key: 'boost_under', cat: 'Boost', sev, title: 'Boost undershoot (actual onder target)', rpm: atRpm(under.i), measured: boostStr(s.boost_act[under.i]), target: boostStr(s.boost_tgt[under.i]), unit: '', extra: `Afwijking ${boostStr(under.val)} over ${under.len} samples` + (isNum(wg) ? ` · WGDC ${wg.toFixed(0)}%` : ''),
-        explanation: 'De gemeten laaddruk blijft langere tijd onder de gevraagde druk. ' + (isNum(wg) && wg >= T.wgdcO ? 'Omdat de wastegate tegelijk (bijna) volledig gesloten is, kan de turbo de target op dit toerental mogelijk niet halen.' : 'De wastegate is niet volledig gesloten, dus de regeling of de target-curve verdient aandacht.'),
-        causes: [...(atRpm(under.i) < 4500 ? [`Turbo nog in de spool-fase (grotere turbo zoals de Pure600 bouwt later druk op; de pull eindigt bij ${fmtInt(pull.rpmEnd)} rpm)`] : []), 'Boostlek (charge pipe, intercoolerkoppelingen, PCV/high-side hose)', 'Turbo bereikt efficiëntiegrens bij hoge RPM (Pure600)', 'WGDC-tabellen / PID-regeling nog niet afgestemd op hardware', 'Hoge IAT of lage omgevingsdruk'],
-        tuner: `Boost ligt bij ±${atRpm(under.i)} rpm ${boostStr(-under.val)} onder target. Is de target hier realistisch voor de Pure600, of moet de WGDC/PID-regeling worden aangepast? Kan een boostlektest zinvol zijn?` });
+      const ew = has(s, 'ewg') ? s.ewg[under.i] : NaN;
+      // --- classify: spool phase vs limitation vs control/leak
+      const ra = under.a, rb = under.b;
+      const dB = s.boost_act[rb] - s.boost_act[ra];
+      const rate = s.time ? dB / Math.max(0.05, s.time[rb] - s.time[ra]) : dB / Math.max(1, (rpm[rb] - rpm[ra]) / 1000);
+      const devStart = s.boost_tgt[ra] - s.boost_act[ra], devEnd = s.boost_tgt[rb] - s.boost_act[rb];
+      const spooling = rate >= T.spoolRate && devEnd < devStart * 0.8;
+      let thrMin = Infinity; if (has(s, 'throttle')) for (let i = ra; i <= rb; i++) thrMin = Math.min(thrMin, s.throttle[i]);
+      const thrLimited = isNum(thrMin) && thrMin < T.thrO;
+      let idxChange = false, limActive = false;
+      if (has(s, 'torque_lim_idx')) { const v0 = s.torque_lim_idx[ra]; for (let i = ra; i <= rb; i++) if (s.torque_lim_idx[i] !== v0) idxChange = true; }
+      if (has(s, 'torque_lim')) for (let i = ra; i <= rb; i++) if (Math.abs(s.torque_lim[i]) >= 0.5) limActive = true;
+      const limited = thrLimited || idxChange || limActive;
+      const wgMax = isNum(wg) && wg >= T.wgdcO;
+      const kind = limited ? 'limit' : spooling ? 'spool' : 'control';
+      let sev = -under.val >= T.boostUnderR ? 'red' : 'orange';
+      if (kind === 'spool' && sev === 'red') sev = 'orange'; // still building boost: attention point, not a fault by itself
+      const kindTxt = { spool: 'Spool-fase: boost loopt nog op', limit: 'Begrenzing actief', control: 'Regeling / mogelijk lek' }[kind];
+      const rateTxt = s.time ? `${rate.toFixed(2)} bar/s` : `${rate.toFixed(2)} bar per 1000 rpm`;
+      const expl = {
+        spool: `De boost stijgt tijdens dit stuk nog met ${rateTxt} (${boostStr(s.boost_act[ra])} → ${boostStr(s.boost_act[rb])}) en het verschil met de target wordt kleiner. De turbo is dus nog druk aan het opbouwen; de target wordt binnen dit toerentalbereik nog niet gehaald. ` + (wgMax ? 'De wastegate-sturing staat al (bijna) maximaal, dus sneller opbouwen kan alleen via de hardware of een lagere/latere target.' : `De wastegate-sturing (WGDC) staat hier op ${isNum(wg) ? wg.toFixed(0) + '%' : 'onbekend'}, dus niet maximaal — er lijkt regelruimte om sneller op te bouwen.`),
+        limit: 'Tijdens de undershoot is een begrenzing actief: ' + [thrLimited && `gasklep sluit tot ${thrMin.toFixed(0)}%`, idxChange && 'de Torque Limit Index wisselt', limActive && 'Torque lim. is actief'].filter(Boolean).join(', ') + '. De DME vraagt dan bewust minder; de lage boost is dan een gevolg, geen oorzaak.',
+        control: 'De boost stijgt nauwelijks meer en blijft onder de target. ' + (wgMax ? 'Omdat de wastegate tegelijk (bijna) volledig gesloten is, kan de turbo de target op dit toerental mogelijk niet halen.' : 'De wastegate is niet volledig gesloten, dus de regeling of de target-curve verdient aandacht.')
+      }[kind];
+      const causes = { spool: ['Grotere turbo (Pure600) bouwt later druk op dan stock', 'WGDC/voorsturing tijdens spool lager dan mogelijk', 'Versnelling (in een hogere versnelling spoolt de turbo onder meer belasting)'],
+        limit: ['Koppelbegrenzing (per versnelling / transmissiebescherming)', 'Overboost-beveiliging', 'Tractieregeling'],
+        control: ['Boostlek (charge pipe, intercoolerkoppelingen, PCV/high-side hose)', 'Turbo aan efficiëntiegrens bij dit toerental', 'WGDC-tabellen / PID-regeling nog niet afgestemd', 'Hoge IAT of lage omgevingsdruk'] }[kind];
+      const tuner = { spool: `Boost bouwt tussen ${fmtInt(rpm[ra])} en ${fmtInt(rpm[rb])} rpm nog op (${rateTxt}) en blijft ${boostStr(-under.val)} onder target. ` + (wgMax ? 'Is deze spool normaal voor de Pure600 in deze versnelling?' : `WGDC staat op ${isNum(wg) ? wg.toFixed(0) : '?'}% — kan de voorsturing tijdens spool omhoog voor snellere opbouw?`),
+        limit: `Boost blijft onder target bij ±${atRpm(under.i)} rpm terwijl een begrenzing actief is. Welke limiet is dit en is die bewust?`,
+        control: `Boost ligt bij ±${atRpm(under.i)} rpm ${boostStr(-under.val)} onder target zonder dat hij nog stijgt. Is de target realistisch voor de Pure600, moet de WGDC/PID-regeling worden aangepast, of is een boostlektest zinvol?` }[kind];
+      add({ key: 'boost_under', cat: 'Boost', sev, title: `Boost onder target — ${kindTxt}`, rpm: atRpm(under.i), measured: boostStr(s.boost_act[under.i]), target: boostStr(s.boost_tgt[under.i]),
+        extra: `Afwijking ${boostStr(under.val)} over ${under.len} samples (${fmtInt(rpm[ra])}–${fmtInt(rpm[rb])} rpm) · boost-stijging ${rateTxt}` + (isNum(wg) ? ` · WGDC ${wg.toFixed(0)}%` : '') + (isNum(ew) ? ` · EWG-positie ${ew.toFixed(2)} mm` : '') + (has(s, 'torque_lim_idx') ? ` · Torque Limit Index ${idxChange ? 'wisselt' : 'constant (' + s.torque_lim_idx[ra] + ')'}` : ''),
+        explanation: expl, causes, tuner });
     }
     if (over) {
       const sev = over.val >= T.boostOverR ? 'red' : 'orange';
@@ -815,7 +849,7 @@ function analyze(L, pull, S) {
     let cnt = 0; for (let i = 0; i < n; i++) if (rpm[i] >= T.boostMinRpm && s.wgdc[i] >= T.wgdcO) cnt++;
     if (v >= T.wgdcO) {
       const sev = v >= T.wgdcR ? 'red' : 'orange';
-      add({ key: 'wgdc_high', cat: 'Boost', sev, title: 'Hoge wastegate duty cycle', rpm: atRpm(mi), measured: v.toFixed(1) + ' %', unit: '%', extra: `${cnt} samples ≥ ${T.wgdcO}%` + (has(s, 'boost_tgt') ? ` · boost ${boostStr(s.boost_act ? s.boost_act[mi] : NaN)} vs target ${boostStr(s.boost_tgt[mi])}` : ''),
+      add({ key: 'wgdc_high', cat: 'Boost', sev, title: 'Hoge wastegate duty cycle', rpm: atRpm(mi), measured: v.toFixed(1) + ' %', unit: '%', extra: `${cnt} samples ≥ ${T.wgdcO}%` + (has(s, 'ewg') ? ` · EWG-positie ${s.ewg[mi].toFixed(2)} mm` : '') + (has(s, 'boost_tgt') ? ` · boost ${boostStr(s.boost_act ? s.boost_act[mi] : NaN)} vs target ${boostStr(s.boost_tgt[mi])}` : ''),
         explanation: 'Een WGDC rond 100% betekent dat de wastegate (vrijwel) volledig dicht is: er is geen regelreserve meer. In combinatie met boost onder target wijst dit erop dat de turbo aan zijn grens zit; zonder undershoot kan het ook een lek of conservatieve voorsturing zijn.',
         causes: ['Turbo aan de grens van zijn capaciteit bij dit toerental', 'Boostlek', 'Te hoge boost-target voor de hardware', 'Lage omgevingsdruk/hoge IAT'],
         tuner: `WGDC bereikt ${v.toFixed(0)}% bij ±${atRpm(mi)} rpm. Is er nog regelreserve, en past de boost-target bij de Pure600 op dit toerental?` });
@@ -917,6 +951,15 @@ function analyze(L, pull, S) {
     else add({ key: 'iat_ok', cat: 'Temperatuur', sev: 'green', title: 'IAT binnen ingestelde grens', rpm: null, measured: `max. ${v.toFixed(1)} °C (+${rise.toFixed(1)})`, explanation: '', causes: [], tuner: '' });
   } else miss('iat', 'IAT', 'Temperatuur', ['Intake air temperature']);
 
+  /* ---- EGT (calculated) ---- */
+  if (has(s, 'egt')) {
+    let mi = 0; for (let i = 0; i < n; i++) if (s.egt[i] > s.egt[mi]) mi = i;
+    const v = s.egt[mi];
+    if (v >= T.egtO) add({ key: 'egt_high', cat: 'Temperatuur', sev: v >= T.egtR ? 'red' : 'orange', title: 'Hoge uitlaatgastemperatuur (berekend)', rpm: atRpm(mi), measured: v.toFixed(0) + ' °C (DME-model)', target: `grens ${T.egtO} °C (instelbaar)`,
+      explanation: 'Dit is de door de DME berekende uitlaatgastemperatuur, geen meting met een sensor. Bij hoge waarden gaat de DME het mengsel verrijken (componentbescherming) of vermogen beperken.', causes: ['Te arm mengsel onder vollast', 'Late ontsteking (veel timing corrections)', 'Hoge belasting op hoog toerental'], tuner: `De berekende EGT bereikt ${v.toFixed(0)} °C bij ±${atRpm(mi)} rpm. Grijpt de componentbescherming hier al in?` });
+    else add({ key: 'egt_ok', cat: 'Temperatuur', sev: 'green', title: 'Uitlaatgastemperatuur (berekend) binnen grens', rpm: atRpm(mi), measured: `max. ${v.toFixed(0)} °C (DME-model)`, explanation: `Onder de ingestelde grens van ${T.egtO} °C. Let op: berekende waarde, geen sensor.`, causes: [], tuner: '' });
+  }
+
   /* ---- Throttle closing during WOT ---- */
   if (has(s, 'throttle') && has(s, 'pedal')) {
     let mi = -1, mv = Infinity;
@@ -1000,6 +1043,22 @@ function estimatePower(L, pull, prof) {
     }
   } else res.notes.push('Acceleratiemethode vereist voertuigsnelheid + tijd met ≥ 4 Hz en een pull van ≥ 2 s.');
   if (pull.rpmEnd < 5500 && res.methods.length) res.notes.push(`De pull eindigt bij ${fmtInt(pull.rpmEnd)} rpm. Het getoonde piekvermogen is het maximum binnen het gelogde bereik; het werkelijke piekvermogen ligt waarschijnlijk hoger. Log een pull tot de begrenzer voor een volledige curve.`);
+  // --- weather correction (DIN 70020 / SAE J1349) ---
+  const std = (ST && ST.settings && ST.settings.powerStd) || 'din';
+  if (std !== 'none' && res.methods.length) {
+    let pBar = NaN, pSrc = '', tC = NaN, tSrc = '';
+    if (has(s, 'amb_press')) { pBar = mean(s.amb_press); pSrc = 'omgevingsdruk uit log'; }
+    if (has(s, 'amb_temp')) { tC = mean(s.amb_temp); tSrc = 'omgevingstemperatuur uit log'; }
+    else if (isNum(parseFloat(L.rec && L.rec.ambientTemp))) { tC = parseFloat(L.rec.ambientTemp); tSrc = 'omgevingstemperatuur (handmatig)'; }
+    else if (has(s, 'iat')) { tC = firstNum(s.iat); tSrc = 'IAT bij start pull (benadering van omgevingstemperatuur)'; }
+    if (isNum(pBar) && pBar > 0.6 && isNum(tC)) {
+      const pHpa = pBar * 1000; let cf;
+      if (std === 'sae') cf = 1.18 * (990 / pHpa) * Math.sqrt((tC + 273.15) / 298) - 0.18;
+      else cf = (1013 / pHpa) * Math.sqrt((tC + 273.15) / 293);
+      res.cf = { std, cf, pHpa, tC, pSrc, tSrc, name: std === 'sae' ? 'SAE J1349' : 'DIN 70020' };
+      res.methods.forEach(m => { m.peakHpC = m.peakHp * cf; m.peakWhpC = m.peakWhp * cf; m.peakNmC = m.peakNm * cf; m.pts.forEach(pt => { pt.hpC = pt.hp * cf; pt.whpC = pt.whp * cf; pt.nmC = pt.nm * cf; }); });
+    } else res.notes.push('Weercorrectie niet mogelijk: ' + (!isNum(pBar) ? 'omgevingsdruk ontbreekt in de log' : 'geen temperatuur beschikbaar') + '.');
+  }
   res.ok = res.methods.length > 0;
   if (!res.ok) res.reason = 'Onvoldoende gegevens voor een betrouwbare vermogensschatting.';
   // cross-check
@@ -1292,6 +1351,8 @@ RENDER.dashboard = async el => {
     if (st.lpfp_act) add('LPFP min', fmt(st.lpfp_act.min, 2) + ' bar');
     if (st.iat) add('IAT start → max', fmt(st.iat.start, 0) + ' → ' + fmt(st.iat.max, 0) + ' °C');
     if (st.coolant) add('Koelvloeistof', fmt(st.coolant.max, 0) + ' °C');
+    if (st.egt) add('EGT max (berekend)', fmt(st.egt.max, 0) + ' °C');
+    if (st.ewg) add('EWG-positie', fmt(st.ewg.min, 2) + ' → ' + fmt(st.ewg.max, 2) + ' mm');
     if (isNum(st.spoolRpm)) add('Spool (90% target)', fmtInt(st.spoolRpm) + ' rpm' + (isNum(st.spoolTime) ? `<i> · ${st.spoolTime.toFixed(2)} s</i>` : ''));
     h += `<div class="card"><h3>Belangrijkste meetwaarden ${pull ? '(pull)' : '(volledige log)'}</h3>${kv.length ? `<div class="kpis">${kv.join('')}</div>` : '<p class="mut">Geen kernparameters gevonden.</p>'}
       <div class="row" style="margin-top:12px"><button class="btn sm" data-act="go" data-to="analysis">Volledige analyse →</button><button class="btn sm" data-act="go" data-to="graphs">Grafieken →</button><button class="btn sm" data-act="go" data-to="reports">Rapport →</button></div></div>`;
@@ -1338,6 +1399,7 @@ RENDER.analysis = async el => {
     <div class="notice small">Drempelwaarden zijn configureerbaar onder Settings. GROEN = geen duidelijke afwijking gevonden binnen de ingestelde grenzen — dit betekent niet automatisch dat de auto veilig is. Ontbrekende gegevens worden als <b>niet beoordeelbaar</b> weergegeven.</div>
     <div class="card"><h3>Bevindingen (${F.length})</h3><div class="row" style="margin-bottom:10px">${badge('red', sm.red + ' rood')}${badge('orange', sm.orange + ' oranje')}${badge('green', sm.green + ' groen')}${badge('gray', sm.gray + ' n.v.t.')}</div>
     ${F.map(f => findingHTML(f, f.sev === 'red')).join('')}</div>`;
+  h += checklistHTML(L);
   // parameters per category
   h += `<div class="card"><div class="row"><h3 style="flex:1;margin:0">Beschikbare parameters ${pull ? '(in pull)' : ''}</h3><button class="btn sm" id="mapBtn">Kolomtoewijzing</button></div>`;
   CATS.forEach(cat => {
@@ -1363,6 +1425,24 @@ RENDER.analysis = async el => {
   bindPullSelect(el, L, 'aPull');
   $('#mapBtn', el).onclick = () => mappingModal(L);
 };
+const CHECKLIST = [
+  ['Basis', [['rpm', 'RPM', 1], ['pedal', 'Accel Ped. Pos.', 1], ['throttle', 'Throttle Position', 1], ['gear', 'Gear', 1], ['speed', 'Vehicle speed', 0], ['time', 'Time', 1]]],
+  ['Boost', [['boost_act', 'Boost (pre-throttle)', 1], ['boost_tgt', 'Boost target', 1], ['wgdc', 'WGDC', 1], ['ewg', 'Raw pos. EWG', 0], ['boost_mani', 'Boost (mani)', 0], ['boost_dev_log', 'Boost deviation', 0]]],
+  ['Motor', [['load_act', 'Load act.', 1], ['load_req', 'Load req.', 1], ['airmass', 'MAF', 1], ['torque', 'Torque act.', 1], ['torque_lim_idx', 'Torque Limit Index', 0], ['amb_press', 'Amb. pressure', 0]]],
+  ['Ontsteking', [['ign_cyl', 'Timing Cyl. 1–6', 1], ['cor_cyl', 'Cyl1–6 Timing Cor', 1]]],
+  ['Brandstof', [['lambda_act', 'Lambda (AFR)', 1], ['lambda_tgt', 'Lambda target', 1], ['hpfp_act', 'Rail pressure', 1], ['hpfp_tgt', 'Rail pressure target', 0], ['lpfp_act', 'Low pressure fuel (LPFP)', 1], ['stft', 'STFT', 0]]],
+  ['Temperatuur', [['iat', 'IAT', 1], ['coolant', 'Coolant temp', 0], ['oil', 'Oil temp', 0], ['egt', 'Exhaust gas calculated temp.', 0], ['amb_temp', 'Ambient temp', 0]]]
+];
+function checklistHTML(L) {
+  const ok = k => k === 'ign_cyl' || k === 'cor_cyl' ? CYL.filter(n => has(L.data, k + n)).length : (has(L.data, k) ? 6 : 0);
+  let miss = 0, missEss = 0, tot = 0;
+  const rows = CHECKLIST.map(([g, items]) => `<h4 style="margin:12px 0 4px">${g}</h4>` + items.map(([k, label, ess]) => {
+    const c = ok(k); const full = c === 6, part = c > 0 && c < 6; tot++; if (!full) { miss++; if (ess) missEss++; }
+    return `<div class="row" style="padding:4px 0;gap:8px;flex-wrap:nowrap"><span style="width:20px;text-align:center;color:var(--${full ? 'ok' : part ? 'warn' : ess ? 'bad' : 'na'})">${full ? '✓' : part ? '◐' : '✗'}</span><span style="flex:1">${esc(label)}${part ? ` <span class="mut small">(${c}/6 cil.)</span>` : ''}</span><span class="small ${ess ? '' : 'mut'}">${ess ? 'belangrijk' : 'handig'}</span></div>`;
+  }).join('')).join('');
+  return `<div class="card"><details class="acc" ${missEss ? 'open' : ''}><summary>MHD logchecklist — ${tot - miss}/${tot} aanwezig${missEss ? ` · <span style="color:var(--bad)">${missEss} belangrijke ontbreken</span>` : ''}</summary>
+    <p class="small mut" style="margin:6px 0 0">Zet de ontbrekende parameters aan in de MHD-logger (Logger → parameters) voor een volledige analyse. Belangrijk = nodig voor de automatische controles; handig = extra inzicht (bijv. snelheid voor de vermogensschatting via acceleratie).</p>${rows}</details></div>`;
+}
 function mappingModal(L) {
   const opts = ci => `<option value="-1">— niet gebruiken —</option>` + L.meta.header.map((hname, i) => `<option value="${i}" ${ci === i ? 'selected' : ''}>${esc(hname)}</option>`).join('');
   const keys = ASSIGN_ORDER;
@@ -1387,7 +1467,7 @@ function mappingModal(L) {
    ========================================================= */
 const CYLC = ['#ff3b44', '#f59e0b', '#22c55e', '#38bdf8', '#a78bfa', '#f472b6'];
 const LOGC = ['#e3121b', '#38bdf8', '#22c55e', '#f59e0b', '#a78bfa', '#f472b6', '#eab308', '#14b8a6'];
-const COL = { boost_act: '#e3121b', boost_tgt: '#f4f4f5', wgdc: '#f59e0b', lambda_act: '#38bdf8', lambda_act2: '#a78bfa', lambda_tgt: '#f4f4f5', hpfp_act: '#e3121b', hpfp_tgt: '#f4f4f5', lpfp_act: '#38bdf8', lpfp_tgt: '#93c5fd', iat: '#e3121b', cat: '#f59e0b', coolant: '#38bdf8', oil: '#eab308', amb_temp: '#22c55e', airmass: '#22c55e', load_act: '#e3121b', load_req: '#f4f4f5', throttle: '#38bdf8', pedal: '#9b9ba6', torque: '#f59e0b', ign_avg: '#f4f4f5', rpm: '#9b9ba6' };
+const COL = { boost_mani: '#f59e0b', boost_dev_log: '#a78bfa', ewg: '#38bdf8', egt: '#f97316', torque_lim_idx: '#a78bfa', torque_lim: '#38bdf8', boost_act: '#e3121b', boost_tgt: '#f4f4f5', wgdc: '#f59e0b', lambda_act: '#38bdf8', lambda_act2: '#a78bfa', lambda_tgt: '#f4f4f5', hpfp_act: '#e3121b', hpfp_tgt: '#f4f4f5', lpfp_act: '#38bdf8', lpfp_tgt: '#93c5fd', iat: '#e3121b', cat: '#f59e0b', coolant: '#38bdf8', oil: '#eab308', amb_temp: '#22c55e', airmass: '#22c55e', load_act: '#e3121b', load_req: '#f4f4f5', throttle: '#38bdf8', pedal: '#9b9ba6', torque: '#f59e0b', ign_avg: '#f4f4f5', rpm: '#9b9ba6' };
 function bUnit() { return ST.settings.boostUnit === 'psi' ? 'psi' : 'bar'; }
 function lUnit() { return ST.settings.lambdaUnit === 'lambda' ? 'λ' : 'AFR'; }
 function dispVal(k, v) { if (k.startsWith('boost') && bUnit() === 'psi') return v * PSI_PER_BAR; if (k.startsWith('lambda') && lUnit() === 'AFR') return v * stoich(); return v; }
@@ -1436,7 +1516,8 @@ function lazyChart(page, box, build) {
 
 /* ---------- Graphs ---------- */
 const GRAPHS = [
-  { id: 'boost', t: 'Boost actual vs target', y: () => 'Boost [' + bUnit() + ']', ds: [['boost_act'], ['boost_tgt']], need: ['boost_act'] },
+  { id: 'boost', t: 'Boost actual vs target', y: () => 'Boost [' + bUnit() + ']', ds: [['boost_act'], ['boost_tgt'], ['boost_mani'], ['boost_dev_log']], need: ['boost_act'] },
+  { id: 'ewg', t: 'Wastegate: WGDC en EWG-positie', y: () => 'WGDC [%]', y2: () => 'EWG-positie [mm]', ds: [['wgdc'], ['ewg', 'y2']], need: [], any: ['ewg'] },
   { id: 'wgdc', t: 'WGDC vs RPM', y: () => 'WGDC [%]', y2: () => 'Boost [' + bUnit() + ']', ds: [['wgdc'], ['boost_act', 'y2'], ['boost_tgt', 'y2']], need: ['wgdc'] },
   { id: 'ign', t: 'Ignition timing per cilinder', y: () => 'Ontsteking [°]', cyl: 'ign_cyl', alt: 'ign_avg', need: [] },
   { id: 'corr', t: 'Timing corrections per cilinder', y: () => 'Correctie [°]', cyl: 'cor_cyl', need: [] },
@@ -1445,7 +1526,8 @@ const GRAPHS = [
   { id: 'temps', t: 'IAT en temperaturen', y: () => 'Temperatuur [°C]', ds: [['iat'], ['cat'], ['coolant'], ['oil'], ['amb_temp']], need: [], any: ['iat', 'cat', 'coolant', 'oil'] },
   { id: 'airmass', t: 'Air mass vs RPM', y: () => 'Luchtmassa [kg/h]', ds: [['airmass']], need: ['airmass'] },
   { id: 'load', t: 'Engine load vs RPM', y: () => 'Load [%]', y2: () => 'Gasklep / pedaal [%]', ds: [['load_act'], ['load_req'], ['throttle', 'y2'], ['pedal', 'y2']], need: ['load_act'] },
-  { id: 'torque', t: 'Calculated torque vs RPM', y: () => 'Koppel [Nm]', ds: [['torque']], need: ['torque'] }
+  { id: 'torque', t: 'Calculated torque vs RPM', y: () => 'Koppel [Nm]', y2: () => 'Torque limit', ds: [['torque'], ['torque_lim_idx', 'y2'], ['torque_lim', 'y2']], need: ['torque'] },
+  { id: 'egt', t: 'Uitlaatgastemperatuur (berekend door DME)', y: () => 'EGT [°C]', ds: [['egt']], need: ['egt'] }
 ];
 function graphDatasets(g, s, scatter) {
   const out = [];
@@ -1521,7 +1603,14 @@ RENDER.power = async el => {
       <div class="kpi"><span>Geschat wielvermogen</span><b>${fmtInt(m0.peakWhp)} whp</b><i>± ${fmtInt(m0.peakWhp * m0.unc)} · verlies ${prof.drivetrainLoss}%</i></div>
       <div class="kpi"><span>Geschat koppel</span><b>${fmtInt(m0.peakNm)} Nm</b><i>± ${fmtInt(m0.peakNm * m0.unc)} · @ ${fmtInt(m0.peakNmRpm)} rpm</i></div>
       <div class="kpi"><span>Onzekerheidsmarge</span><b>± ${(m0.unc * 100).toFixed(0)}%</b><i>${esc(m0.kind)}</i></div></div>
-      <p class="small mut" style="margin:10px 0 0">Primaire methode: ${esc(m0.name)}.</p></div>`;
+      <p class="small mut" style="margin:10px 0 0">Primaire methode: ${esc(m0.name)}. Waarden hierboven zijn <b>ongecorrigeerd</b>.</p></div>`;
+    if (pw.cf) h += `<div class="card"><h3>Weercorrectie (${esc(pw.cf.name)})</h3><div class="kpis">
+      <div class="kpi"><span>Motor gecorrigeerd</span><b>${fmtInt(m0.peakHpC)} pk</b><i>ongecorrigeerd ${fmtInt(m0.peakHp)} pk</i></div>
+      <div class="kpi"><span>Wiel gecorrigeerd</span><b>${fmtInt(m0.peakWhpC)} whp</b><i>ongecorrigeerd ${fmtInt(m0.peakWhp)}</i></div>
+      <div class="kpi"><span>Koppel gecorrigeerd</span><b>${fmtInt(m0.peakNmC)} Nm</b></div>
+      <div class="kpi"><span>Correctiefactor</span><b>${pw.cf.cf.toFixed(3)}</b><i>${pw.cf.cf >= 1 ? '+' : ''}${((pw.cf.cf - 1) * 100).toFixed(1)}%</i></div></div>
+      <dl class="kv" style="margin-top:10px"><dt>Luchtdruk</dt><dd>${pw.cf.pHpa.toFixed(0)} hPa (${esc(pw.cf.pSrc)})</dd><dt>Temperatuur</dt><dd>${pw.cf.tC.toFixed(1)} °C (${esc(pw.cf.tSrc)})</dd><dt>Formule</dt><dd>${pw.cf.std === 'sae' ? 'CF = 1,18 × (990 / p) × √((T + 273) / 298) − 0,18' : 'CF = (1013 / p) × √((T + 273) / 293)'}</dd></dl>
+      <div class="notice small" style="margin:10px 0 0">Rekent het vermogen om naar standaardcondities, zodat pulls op verschillende dagen eerlijker te vergelijken zijn. Deze normen zijn bedoeld voor motoren zonder turbo; een turbomotor compenseert deels zelf voor luchtdruk en temperatuur, dus de correctie kan bij jouw auto te groot zijn. Luchtvochtigheid wordt niet meegenomen. Wijzig de norm onder Settings.</div></div>`;
     h += `<div class="card"><div class="chead"><h4>Vermogens- en koppelcurve</h4><button class="btn sm" id="pReset">Reset zoom</button></div><div class="chartbox"><canvas id="cv-power"></canvas></div><div class="legend-note">Gearceerde band = onzekerheidsmarge van de primaire methode.</div></div>`;
     pw.methods.forEach(m => h += `<div class="card"><h3>${m.id === 'ecu' ? 'Berekend vermogen uit toerental en ECU-koppel' : 'Schatting uit voertuigacceleratie'}</h3>
       <dl class="kv"><dt>Type</dt><dd>${m.id === 'ecu' ? 'Berekend (ECU-model, geen meting)' : 'Geschat (fysisch model)'}</dd><dt>Piek motor</dt><dd>${fmtInt(m.peakHp)} pk @ ${fmtInt(m.peakHpRpm)} rpm</dd><dt>Piek wiel</dt><dd>${fmtInt(m.peakWhp)} whp</dd><dt>Piek koppel</dt><dd>${fmtInt(m.peakNm)} Nm @ ${fmtInt(m.peakNmRpm)} rpm</dd><dt>Onzekerheid</dt><dd>± ${(m.unc * 100).toFixed(0)}%</dd></dl>
@@ -1558,6 +1647,7 @@ function powerChartCfg(pw, dy, light) {
     ds.push({ label: `whp (${m.id === 'ecu' ? 'ECU-koppel' : 'acceleratie'})`, data: P_(m, 'whp'), borderColor: c, backgroundColor: c, borderWidth: 1.4, borderDash: [5, 4], pointRadius: 0, yAxisID: 'y', _fmt: v => v.toFixed(0) + ' whp' });
     ds.push({ label: `Nm (${m.id === 'ecu' ? 'ECU-koppel' : 'acceleratie'})`, data: P_(m, 'nm'), borderColor: i === 0 ? '#f59e0b' : '#a78bfa', backgroundColor: i === 0 ? '#f59e0b' : '#a78bfa', borderWidth: 1.8, pointRadius: 0, yAxisID: 'y2', _fmt: v => v.toFixed(0) + ' Nm' });
   });
+  if (pw.cf) ds.push({ label: `pk gecorrigeerd (${pw.cf.name})`, data: m0.pts.map(p => ({ x: p.rpm, y: p.hpC })), borderColor: '#22c55e', backgroundColor: '#22c55e', borderWidth: 1.8, borderDash: [3, 3], pointRadius: 0, yAxisID: 'y', _fmt: v => v.toFixed(0) + ' pk (gecorr.)' });
   const o = chartOpts({ y: 'Vermogen [pk / whp]', y2: 'Koppel [Nm]', light });
   o.plugins.legend.labels.filter = it => it.text !== 'onzekerheid';
   if (dy && (dy.hp || dy.whp)) {
@@ -1586,11 +1676,11 @@ const CMP_METRICS = [
   { k: 'iat', l: 'IAT', u: '°C', dir: -1, tol: 2, d: 1 },
   { k: 'load_act', l: 'Engine load', u: '%', dir: 1, tolPct: 2, d: 1 },
   { k: 'torque', l: 'Calculated torque', u: 'Nm', dir: 1, tolPct: 2, d: 0 },
-  { k: 'power', l: 'Vermogensschatting (motor)', u: 'pk', dir: 1, tolPct: 2, d: 0, power: true }
+  { k: 'power', l: 'Vermogensschatting (motor, gecorrigeerd indien mogelijk)', u: 'pk', dir: 1, tolPct: 2, d: 0, power: true }
 ];
 function seriesFor(L, pull, m) {
   const s = pullSlice(L, pull); let a;
-  if (m.power) { const pw = powerOf(L, pull); if (!pw.ok) return null; const meth = pw.methods[0]; return { series: meth.pts.map(p => [p.rpm, p.hp]).sort((x, y) => x[0] - y[0]), method: meth.id }; }
+  if (m.power) { const pw = powerOf(L, pull); if (!pw.ok) return null; const meth = pw.methods[0]; return { series: meth.pts.map(p => [p.rpm, isNum(p.hpC) ? p.hpC : p.hp]).sort((x, y) => x[0] - y[0]), method: meth.id + (pw.cf ? pw.cf.std : '') }; }
   a = m.derive ? m.derive(s) : (has(s, m.k) ? s[m.k] : null);
   if (!a || !has(s, 'rpm')) return null;
   return { series: rpmSeries(s.rpm, a) };
@@ -1724,7 +1814,7 @@ RENDER.compare = async el => {
 /* ---------- Tuning progress ---------- */
 function versionSummary(L) {
   const p = curPull(L); const st = pullStats(L, p); const pw = powerOf(L, p);
-  return { L, p, st, pw, boost: st.boost_act ? st.boost_act.max : NaN, boostT: st.boost_tgt ? st.boost_tgt.max : NaN, air: st.airmass ? st.airmass.max : NaN, corr: st.corrWorst, ign: st.ign_avg ? st.ign_avg.avg : NaN, hpfp: st.hpfp_act ? st.hpfp_act.min : NaN, lpfp: st.lpfp_act ? st.lpfp_act.min : NaN, iat: st.iat ? st.iat.max : NaN, amb: ambTempOf(L, p), hp: pw.ok ? pw.methods[0].peakHp : NaN, whp: pw.ok ? pw.methods[0].peakWhp : NaN, pwm: pw.ok ? pw.methods[0].id : null };
+  return { L, p, st, pw, boost: st.boost_act ? st.boost_act.max : NaN, boostT: st.boost_tgt ? st.boost_tgt.max : NaN, air: st.airmass ? st.airmass.max : NaN, corr: st.corrWorst, ign: st.ign_avg ? st.ign_avg.avg : NaN, hpfp: st.hpfp_act ? st.hpfp_act.min : NaN, lpfp: st.lpfp_act ? st.lpfp_act.min : NaN, iat: st.iat ? st.iat.max : NaN, amb: ambTempOf(L, p), hp: pw.ok ? (isNum(pw.methods[0].peakHpC) ? pw.methods[0].peakHpC : pw.methods[0].peakHp) : NaN, whp: pw.ok ? (isNum(pw.methods[0].peakWhpC) ? pw.methods[0].peakWhpC : pw.methods[0].peakWhp) : NaN, pwm: pw.ok ? pw.methods[0].id : null };
 }
 RENDER.progress = async el => {
   if (!ST.logs.length) { el.innerHTML = '<h2>Tuning Progress</h2>' + noLogCard(); bindCommon(el); return; }
@@ -1810,6 +1900,8 @@ async function buildReport(L) {
   h += `<h2>Vermogensschatting</h2>`;
   if (pw.ok) {
     pw.methods.forEach(m => h += `<div class="f">${esc(m.name)}<br><b>${fmtInt(m.peakHp)} pk</b> (± ${fmtInt(m.peakHp * m.unc)}) @ ${fmtInt(m.peakHpRpm)} rpm · <b>${fmtInt(m.peakWhp)} whp</b> · <b>${fmtInt(m.peakNm)} Nm</b> @ ${fmtInt(m.peakNmRpm)} rpm · onzekerheid ± ${(m.unc * 100).toFixed(0)}%<br><span class="muted">${esc(m.desc)} ${esc(m.warn)}</span></div>`);
+    if (pw.cf) h += `<p><b>Weercorrectie ${esc(pw.cf.name)}:</b> factor ${pw.cf.cf.toFixed(3)} (${pw.cf.pHpa.toFixed(0)} hPa, ${pw.cf.tC.toFixed(1)} °C — ${esc(pw.cf.tSrc)}) → <b>${fmtInt(pw.methods[0].peakHpC)} pk</b> / ${fmtInt(pw.methods[0].peakWhpC)} whp gecorrigeerd. <span class="muted">Correctienormen zijn bedoeld voor motoren zonder turbo; bij een turbomotor indicatief.</span></p>`;
+    if (pw.notes.length) h += `<p class="muted">${esc(pw.notes.join(' '))}</p>`;
     const img = chartImage(powerChartCfg(pw, r.dyno, true)); if (img) h += `<img src="${img}" alt="Vermogenscurve">`;
   } else h += `<p><b>Onvoldoende gegevens voor een betrouwbare vermogensschatting.</b></p>`;
   if (r.dyno && (r.dyno.hp || r.dyno.whp)) h += `<p>Rollenbank (gemeten, handmatig ingevoerd): ${r.dyno.hp ? esc(r.dyno.hp) + ' pk' : ''} ${r.dyno.whp ? '· ' + esc(r.dyno.whp) + ' whp' : ''} ${r.dyno.nm ? '· ' + esc(r.dyno.nm) + ' Nm' : ''} ${r.dyno.note ? '(' + esc(r.dyno.note) + ')' : ''}</p>`;
@@ -1894,6 +1986,7 @@ RENDER.settings = async el => {
   <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn pri" id="pSave">Profiel opslaan</button></div></div>
   <div class="card"><h3>Analyse & weergave</h3><div class="fg c3">
    <label class="f"><span>Boost-eenheid grafieken</span><select data-s="boostUnit"><option value="bar" ${S.boostUnit === 'bar' ? 'selected' : ''}>bar</option><option value="psi" ${S.boostUnit === 'psi' ? 'selected' : ''}>psi</option></select></label>
+   <label class="f"><span>Weercorrectie vermogen</span><select data-s="powerStd"><option value="din" ${S.powerStd === 'din' || !S.powerStd ? 'selected' : ''}>DIN 70020</option><option value="sae" ${S.powerStd === 'sae' ? 'selected' : ''}>SAE J1349</option><option value="none" ${S.powerStd === 'none' ? 'selected' : ''}>Geen</option></select></label>
    <label class="f"><span>Mengsel weergeven</span><select data-s="lambdaUnit"><option value="afr" ${S.lambdaUnit !== 'lambda' ? 'selected' : ''}>AFR</option><option value="lambda" ${S.lambdaUnit === 'lambda' ? 'selected' : ''}>Lambda (λ)</option></select></label>
    <label class="f"><span>Boost in CSV</span><select data-s="boostMode"><option value="auto" ${S.boostMode === 'auto' ? 'selected' : ''}>Automatisch</option><option value="gauge" ${S.boostMode === 'gauge' ? 'selected' : ''}>Relatief (overdruk)</option><option value="absolute" ${S.boostMode === 'absolute' ? 'selected' : ''}>Absoluut</option></select></label>
    <label class="f"><span>Timing correction teken</span><select data-s="corrSign"><option value="auto" ${S.corrSign === 'auto' ? 'selected' : ''}>Automatisch</option><option value="negative" ${S.corrSign === 'negative' ? 'selected' : ''}>Negatief = terugregeling</option><option value="positive" ${S.corrSign === 'positive' ? 'selected' : ''}>Positief = terugregeling</option></select></label>
