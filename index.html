@@ -1992,7 +1992,7 @@ RENDER.compare = async el => {
   });
   const metricsAvail = CMP_METRICS.filter(m => !m.sub && !m.power && results.some(r => r.res.rows.find(x => x.m.k === m.k && !x.missing)));
   if (!metricsAvail.find(m => m.k === ST.cmp.metric) && metricsAvail.length) ST.cmp.metric = metricsAvail[0].k;
-  h += `<div class="card"><div class="chead"><h4>Overlay (alleen overlappend RPM-bereik)</h4><button class="btn sm" id="ovReset">Reset zoom</button></div><div class="chips" id="ovChips" style="margin-bottom:10px">${metricsAvail.map(m => `<span class="chip ${m.k === ST.cmp.metric ? 'on' : ''}" data-m="${m.k}">${esc(m.l)}</span>`).join('')}</div><div class="chartbox"><canvas id="cv-ov"></canvas></div><div class="legend-note">Lijnen zijn per ${ST.settings.compareStep} rpm geïnterpoleerd en beperkt tot het gemeenschappelijke bereik van alle geselecteerde logs.</div></div>`;
+  h += `<div class="card"><div class="chead"><h4>Overlay & verschil</h4><button class="btn sm" id="ovReset">Reset zoom</button></div><div class="chips" id="ovMode" style="margin-bottom:8px"><span class="chip ${ST.cmp.mode !== 'abs' ? 'on' : ''}" data-mode="delta">Verschil t.o.v. basis</span><span class="chip ${ST.cmp.mode === 'abs' ? 'on' : ''}" data-mode="abs">Absolute waarden</span></div><div class="chips" id="ovChips" style="margin-bottom:10px">${metricsAvail.map(m => `<span class="chip ${m.k === ST.cmp.metric ? 'on' : ''}" data-m="${m.k}">${esc(m.l)}</span>`).join('')}</div><div class="chartbox"><canvas id="cv-ov"></canvas></div><div id="ovSum"></div><div class="legend-note">Lijnen zijn per ${ST.settings.compareStep} rpm geïnterpoleerd en beperkt tot het gemeenschappelijke bereik van alle geselecteerde logs.</div></div>`;
   const saved = await DB.all('comparisons');
   if (saved.length) h += `<div class="card"><h3>Opgeslagen vergelijkingen</h3>${saved.sort((a, b) => b.date - a.date).map(c => `<div class="li row" style="padding:8px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b>${esc(c.name)}</b><div class="mut small">${fmtDate(c.date)} · ${c.ids.length} logs</div></div><button class="btn sm" data-co="${c.id}">Openen</button><button class="iconbtn" data-cd="${c.id}" style="color:#ff8a8a">${svg('del')}</button></div>`).join('')}</div>`;
   el.innerHTML = h;
@@ -2015,10 +2015,39 @@ RENDER.compare = async el => {
     const lo = Math.max(...pulls.map(p => p.rpmStart)), hi = Math.min(...pulls.map(p => p.rpmEnd)); const step = ST.settings.compareStep || 100;
     const grid = []; for (let x = Math.ceil(lo / step) * step; x <= hi; x += step) grid.push(x);
     const isB = m.k.startsWith('boost'); const conv = v => isB && bUnit() === 'psi' ? v * PSI_PER_BAR : v; const u = isB ? bUnit() : m.u;
-    const ds = Ls.map((L, i) => { const s = seriesFor(L, pulls[i], m); const c = LOGC[i % LOGC.length]; return { label: L.rec.version + (L.id === B.id ? ' (basis)' : ''), data: s ? grid.map(x => ({ x, y: conv(interp(s.series, x)) })).filter(p => isNum(p.y)) : [], borderColor: c, backgroundColor: c, borderWidth: L.id === B.id ? 2.6 : 2, pointRadius: 0, _fmt: v => v.toFixed(m.d) + ' ' + u }; });
-    chart = addChart('compare', $('#cv-ov', el), { type: 'line', data: { datasets: ds }, options: chartOpts({ y: `${m.l} [${u}]` }) });
+    const series = Ls.map((L, i) => seriesFor(L, pulls[i], m));
+    const bi = Ls.findIndex(L => L.id === B.id);
+    const delta = ST.cmp.mode !== 'abs';
+    const sumEl = $('#ovSum', el);
+    if (!delta) {
+      sumEl.innerHTML = '';
+      const ds = Ls.map((L, i) => { const s = series[i]; const c = LOGC[i % LOGC.length]; return { label: L.rec.version + (L.id === B.id ? ' (basis)' : ''), data: s ? grid.map(x => ({ x, y: conv(interp(s.series, x)) })).filter(p => isNum(p.y)) : [], borderColor: c, backgroundColor: c, borderWidth: L.id === B.id ? 2.6 : 2, pointRadius: 0, _fmt: v => v.toFixed(m.d) + ' ' + u }; });
+      chart = addChart('compare', $('#cv-ov', el), { type: 'line', data: { datasets: ds }, options: chartOpts({ y: `${m.l} [${u}]` }) });
+      return;
+    }
+    const sb = series[bi];
+    if (!sb) { sumEl.innerHTML = '<p class="small mut">Basislog heeft deze waarde niet.</p>'; return; }
+    const tol = m.tolPct ? null : m.tol;
+    const good = '#22c55e', bad = '#ef4444';
+    const segCol = (c, base) => ctx => { const y = ctx.p1.parsed.y; if (m.dir === 0 || !isNum(y)) return base; const t = tol != null ? conv(tol) : 0; if (Math.abs(y) <= t) return '#9b9ba6'; return y * m.dir > 0 ? good : bad; };
+    const ds = [{ label: `${B.rec.version} (basis = 0)`, data: [{ x: grid[0], y: 0 }, { x: grid[grid.length - 1], y: 0 }], borderColor: '#f4f4f5', borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0, _fmt: () => '0 (basis)' }];
+    const sums = [];
+    Ls.forEach((L, i) => {
+      if (i === bi || !series[i]) return;
+      const c = LOGC[i % LOGC.length];
+      const pts = grid.map(x => { const a = interp(series[i].series, x), b0 = interp(sb.series, x); return { x, y: isNum(a) && isNum(b0) ? conv(a) - conv(b0) : NaN }; }).filter(p => isNum(p.y));
+      if (!pts.length) return;
+      ds.push({ label: `${L.rec.version} − basis`, data: pts, borderColor: c, backgroundColor: c + '22', fill: 'origin', borderWidth: 2.4, pointRadius: 0, segment: { borderColor: segCol(c, c) }, _fmt: v => (v > 0 ? '+' : '') + v.toFixed(m.d) + ' ' + u });
+      const mx = pts.reduce((a, b) => b.y > a.y ? b : a), mn = pts.reduce((a, b) => b.y < a.y ? b : a), avg = mean(pts.map(p => p.y));
+      sums.push({ L, mx, mn, avg, c });
+    });
+    chart = addChart('compare', $('#cv-ov', el), { type: 'line', data: { datasets: ds }, options: chartOpts({ y: `Δ ${m.l} [${u}]` }) });
+    const f = v => (v > 0 ? '+' : '') + v.toFixed(m.d) + ' ' + u;
+    const verdict = v => m.dir === 0 ? '' : Math.abs(v) <= (tol != null ? conv(tol) : 0) ? ' <span class="verdict-same">(gelijk)</span>' : v * m.dir > 0 ? ' <span class="verdict-better">(beter)</span>' : ' <span class="verdict-worse">(slechter)</span>';
+    sumEl.innerHTML = sums.length ? `<div class="tw" style="margin-top:10px"><table><thead><tr><th>Versie</th><th class="n">Gem.</th><th class="n">Grootste +</th><th class="n">Grootste −</th></tr></thead><tbody>${sums.map(x => `<tr><td><span class="dot" style="background:${x.c}"></span> ${esc(x.L.rec.version)}</td><td class="n"><b>${f(x.avg)}</b>${verdict(x.avg)}</td><td class="n">${f(x.mx.y)}<div class="mut small">@ ${fmtInt(x.mx.x)} rpm</div></td><td class="n">${f(x.mn.y)}<div class="mut small">@ ${fmtInt(x.mn.x)} rpm</div></td></tr>`).join('')}</tbody></table></div>${m.dir !== 0 ? '<p class="small mut" style="margin:6px 0 0">Lijnkleur: <span class="verdict-better">groen = beter</span>, <span class="verdict-worse">rood = slechter</span>, grijs = gelijk (binnen tolerantie).</p>' : '<p class="small mut" style="margin:6px 0 0">Bij deze waarde is hoger niet per se beter of slechter (tunekeuze).</p>'}` : '';
   };
   $$('#ovChips .chip', el).forEach(c => c.onclick = () => { ST.cmp.metric = c.dataset.m; $$('#ovChips .chip', el).forEach(x => x.classList.toggle('on', x === c)); drawOv(); });
+  $$('#ovMode .chip', el).forEach(c => c.onclick = () => { ST.cmp.mode = c.dataset.mode; $$('#ovMode .chip', el).forEach(x => x.classList.toggle('on', x === c)); drawOv(); });
   $('#ovReset', el).onclick = () => chart && chart.resetZoom && chart.resetZoom();
   drawOv();
 };
