@@ -293,7 +293,7 @@ const DEFAULT_PROFILE = {
   fuel: 'Euro 98', software: 'MHD Custom Tune', map: 'Base Map van tuner',
   transmission: 'ZF 8HP automaat', drive: 'Achterwielaandrijving', tcu: 'Geen (standaard)', hpfpType: 'gen1', injLimit: 92,
   // physics assumptions (editable) for power estimation
-  mass: 1640, cd: 0.27, frontal: 2.22, crr: 0.012, rho: 1.20, drivetrainLoss: 15, tireSize: '255/40 R18', physVer: 2,
+  mass: 1640, cd: 0.29, frontal: 2.2, crr: 0.012, rho: 1.20, drivetrainLoss: 15, tireSize: '255/40 R18', physVer: 3,
   finalDrive: 2.81, gearRatios: '5.000, 3.200, 2.143, 1.720, 1.314, 1.000, 0.822, 0.640', tireCirc: ''
 };
 const VERSION_PRESETS = ['Stock / Original', 'Base Map', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Final Tune'];
@@ -654,6 +654,8 @@ function detectPulls(L, S, prof) {
     a = imin; b = imax;
     // cut at upshift: if rpm drops > 400 within the window, stop there
     for (let k = a + 1; k <= b; k++) if (rpm[k] < rpm[k - 1] - 400) { b = k - 1; break; }
+    // stop before a gear change (MHD flags the new gear as the shift begins)
+    if (d.gear && isNum(d.gear[a])) for (let k = a + 1; k <= b; k++) if (isNum(d.gear[k]) && d.gear[k] !== d.gear[a]) { b = k - 1; break; }
     const span = rpm[b] - rpm[a];
     const dur = t ? t[b] - t[a] : NaN;
     if (span >= (S.minPullRpmSpan || 1200) && (!t || dur >= (S.minPullSec || 1.5)) && b - a >= 5) {
@@ -840,8 +842,8 @@ function analyze(L, pull, S) {
         tuner: `Er is boost overshoot van ${boostStr(over.val)} bij ±${atRpm(over.i)} rpm. Kan de WGDC-voorsturing of de PID-regeling hier worden verfijnd?` });
     }
     if (!under && !over) {
-      const st = pullStats(L, pull);
-      add({ key: 'boost_ok', cat: 'Boost', sev: 'green', title: 'Boost volgt de target', rpm: null, measured: `Gem. afwijking ${boostStr(st.boostDevAbsAvg)}`, target: `Piek target ${boostStr(st.boost_tgt.max)}`, explanation: `Geen aaneengesloten afwijking groter dan ${T.boostUnderO} bar boven ${T.boostMinRpm} rpm gevonden.`, causes: [], tuner: '' });
+      const st = pullStats(L, pull); const dv = []; for (let i = 0; i < n; i++) if (rpm[i] >= T.boostMinRpm) dv.push(Math.abs(s.boost_act[i] - s.boost_tgt[i]));
+      add({ key: 'boost_ok', cat: 'Boost', sev: 'green', title: 'Boost volgt de target', rpm: null, measured: `Gem. afwijking ${boostStr(mean(dv))} (boven ${T.boostMinRpm} rpm)`, target: `Piek target ${boostStr(st.boost_tgt.max)}`, explanation: `Geen aaneengesloten afwijking groter dan ${T.boostUnderO} bar boven ${T.boostMinRpm} rpm gevonden.`, causes: [], tuner: '' });
     }
   } else miss('boost', 'Boost target vs actual', 'Boost', [!has(s, 'boost_act') && 'Boost actual', !has(s, 'boost_tgt') && 'Boost target'].filter(Boolean));
 
@@ -851,7 +853,10 @@ function analyze(L, pull, S) {
     if (mi < 0) mi = 0;
     const v = s.wgdc[mi];
     let cnt = 0; for (let i = 0; i < n; i++) if (rpm[i] >= T.boostMinRpm && s.wgdc[i] >= T.wgdcO) cnt++;
-    if (v >= T.wgdcO) {
+    let bad = 0, badI = -1;
+    for (let i = 0; i < n; i++) { if (rpm[i] < T.boostMinRpm || s.wgdc[i] < T.wgdcO) continue; const under = has(s, 'boost_tgt') && has(s, 'boost_act') && s.boost_tgt[i] - s.boost_act[i] >= T.boostUnderO / 2; if (under || rpm[i] >= 5000) { bad++; if (badI < 0 || s.wgdc[i] > s.wgdc[badI]) badI = i; } }
+    if (v >= T.wgdcO && !bad) add({ key: 'wgdc_ok', cat: 'Boost', sev: 'green', title: 'WGDC: kort bijna dicht tijdens het opbouwen van druk', rpm: atRpm(mi), measured: `max ${v.toFixed(1)} %`, explanation: `De wastegate stond bij ±${atRpm(mi)} rpm (bijna) dicht terwijl de boost de target haalde. Dat is normaal voor een grotere turbo bij lager toerental. Hoog toerental (≥ 5.000 rpm) en boost onder target — waar een dichte wastegate wél op een grens wijst — komen in deze pull niet samen met hoge WGDC voor.`, causes: [], tuner: '' });
+    else if (v >= T.wgdcO) {
       const sev = v >= T.wgdcR ? 'red' : 'orange';
       add({ key: 'wgdc_high', cat: 'Boost', sev, title: 'Hoge wastegate duty cycle', rpm: atRpm(mi), measured: v.toFixed(1) + ' %', unit: '%', extra: `${cnt} samples ≥ ${T.wgdcO}%` + (has(s, 'ewg') ? ` · EWG-positie ${s.ewg[mi].toFixed(2)} mm` : '') + (has(s, 'boost_tgt') ? ` · boost ${boostStr(s.boost_act ? s.boost_act[mi] : NaN)} vs target ${boostStr(s.boost_tgt[mi])}` : ''),
         explanation: 'Een WGDC rond 100% betekent dat de wastegate (vrijwel) volledig dicht is: er is geen regelreserve meer. In combinatie met boost onder target wijst dit erop dat de turbo aan zijn grens zit; zonder undershoot kan het ook een lek of conservatieve voorsturing zijn.',
@@ -982,9 +987,9 @@ function analyze(L, pull, S) {
         let rec = false; for (let k = i + 1; k < Math.min(n, i + 8); k++) if (sm[k] > sm[i] + (runMax - sm[i]) * 0.5) { rec = true; break; } if (rec) { wd = d; wi = i; } } }
     if (wd >= T.loadDropO) add({ key: 'load_dip', cat: 'Motor', sev: 'orange', title: 'Onregelmatige motorbelasting (dip)', rpm: atRpm(wi), measured: sm[wi].toFixed(0) + ' %', extra: `tijdelijke daling ${wd.toFixed(0)}%`, explanation: 'De motorbelasting zakt tijdelijk en herstelt daarna. Dit wijst op een kortstondige ingreep.', causes: ['Koppelbegrenzing', 'Boostregeling (oscillatie)', 'Ontstekingsterugregeling', 'Tractieregeling'], tuner: `Er is een load-dip van ${wd.toFixed(0)}% bij ±${atRpm(wi)} rpm. Wat veroorzaakt deze ingreep?` });
     if (has(s, 'load_req')) {
-      let wi2 = -1, wd2 = 0; for (let i = 0; i < n; i++) { if (rpm[i] < 3000 || !(s.load_req[i] > 10)) continue; const d = (s.load_req[i] - s.load_act[i]) / s.load_req[i] * 100; if (d > wd2) { wd2 = d; wi2 = i; } }
+      let wi2 = -1, wd2 = 0; const onTgt = i => has(s, 'boost_tgt') && has(s, 'boost_act') && s.boost_act[i] >= s.boost_tgt[i] - T.boostUnderO / 2 && (!has(s, 'throttle') || s.throttle[i] >= T.thrO); for (let i = 0; i < n; i++) { if (rpm[i] < 3000 || !(s.load_req[i] > 10) || onTgt(i)) continue; const d = (s.load_req[i] - s.load_act[i]) / s.load_req[i] * 100; if (d > wd2) { wd2 = d; wi2 = i; } }
       if (wd2 >= T.loadDevO) add({ key: 'load_dev', cat: 'Motor', sev: wd2 >= T.loadDevR ? 'red' : 'orange', title: 'Engine load onder requested load', rpm: atRpm(wi2), measured: s.load_act[wi2].toFixed(0) + ' %', target: s.load_req[wi2].toFixed(0) + ' %', extra: `${wd2.toFixed(0)}% onder requested`, explanation: 'De werkelijke motorbelasting blijft achter bij de gevraagde. Meestal gevolg van boost undershoot of begrenzing.', causes: ['Boost undershoot', 'Begrenzing (koppel/temperatuur)'], tuner: `Load blijft ${wd2.toFixed(0)}% onder requested bij ±${atRpm(wi2)} rpm. Is de requested load haalbaar met deze turbo?` });
-      else if (wd < T.loadDropO) add({ key: 'load_ok', cat: 'Motor', sev: 'green', title: 'Motorbelasting regelmatig en volgt requested', rpm: null, measured: `max. ${wd2.toFixed(0)}% onder requested`, explanation: '', causes: [], tuner: '' });
+      else if (wd < T.loadDropO) add({ key: 'load_ok', cat: 'Motor', sev: 'green', title: 'Motorbelasting regelmatig', rpm: null, measured: `max. ${wd2.toFixed(0)}% onder requested (buiten momenten waarop de boost-target al gehaald is)`, explanation: 'Load req. ligt bij een getunede B58 vaak hoger dan wat de boost-target toelaat; zolang de boost op target zit en de gasklep open staat is dat geen afwijking.', causes: [], tuner: '' });
     } else if (wd < T.loadDropO) add({ key: 'load_ok', cat: 'Motor', sev: 'green', title: 'Motorbelasting zonder opvallende dips', rpm: null, measured: `max. dip ${wd.toFixed(0)}%`, explanation: 'Requested load niet gelogd — alleen dips beoordeeld.', causes: [], tuner: '' });
   } else miss('load', 'Motorbelasting', 'Motor', ['Engine load']);
 
@@ -995,15 +1000,16 @@ function sevSummary(F) { const c = { red: 0, orange: 0, green: 0, gray: 0 }; F.f
 /* ---------------- Power estimation ---------------- */
 /* ---------- helpers for power estimation ---------- */
 // derivative dy/dt at index i from a local quadratic least-squares fit (robust against integer-rpm steps and uneven sample times)
-function qDeriv(t, y, i, half) {
+function qDeriv(t, y, i, half) { return qFit(t, y, i, half)[1]; }
+function qFit(t, y, i, half) {
   const a = Math.max(0, i - half), b = Math.min(t.length - 1, i + half);
   let S0 = 0, S1 = 0, S2 = 0, S3 = 0, S4 = 0, T0 = 0, T1 = 0, T2 = 0;
   for (let j = a; j <= b; j++) { const x = t[j] - t[i], yy = y[j]; if (!isNum(x) || !isNum(yy)) continue; const x2 = x * x; S0++; S1 += x; S2 += x2; S3 += x2 * x; S4 += x2 * x2; T0 += yy; T1 += x * yy; T2 += x2 * yy; }
-  if (S0 < 4) return NaN;
+  if (S0 < 4) return [NaN, NaN];
   // solve 3x3 normal equations [S0 S1 S2;S1 S2 S3;S2 S3 S4]·c = [T0 T1 T2], return c1
   const M = [[S0, S1, S2, T0], [S1, S2, S3, T1], [S2, S3, S4, T2]];
-  for (let c = 0; c < 3; c++) { let p = c; for (let r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; [M[c], M[p]] = [M[p], M[c]]; if (Math.abs(M[c][c]) < 1e-12) return NaN; for (let r = 0; r < 3; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k < 4; k++) M[r][k] -= f * M[c][k]; } }
-  return M[1][3] / M[1][1];
+  for (let c = 0; c < 3; c++) { let p = c; for (let r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; [M[c], M[p]] = [M[p], M[c]]; if (Math.abs(M[c][c]) < 1e-12) return [NaN, NaN]; for (let r = 0; r < 3; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k < 4; k++) M[r][k] -= f * M[c][k]; } }
+  return [M[0][3] / M[0][0], M[1][3] / M[1][1]];
 }
 // dynamic rolling circumference from a tyre size like "255/40 R18" (≈ 0.97·π·d, loaded tyre)
 function tyreCircFromSize(sz) { const m = String(sz || '').match(/(\d{3})\s*\/\s*(\d{2})\s*Z?R?\s*(\d{2})/i); if (!m) return NaN; const d = (+m[3] * 25.4 + 2 * +m[1] * +m[2] / 100) / 1000; return d * Math.PI * 0.97; }
@@ -1029,29 +1035,48 @@ function estimatePower(L, pull, prof) {
   else if (!(m > 500 && cda > 0)) res.notes.push('Virtuele dyno: vul het voertuiggewicht en de luchtweerstand in bij Settings.');
   else {
     const ov = ratios[gear - 1] * fd, rotF = 1.04 + 0.0025 * ov * ov;
-    const v = Float64Array.from(s.rpm, r => r / 60 / ov * tyre.c);
+    const vR = Float64Array.from(s.rpm, r => r / 60 / ov * tyre.c);
+    let v = vR, speedCal = false; res.slip = null;
+    // When vehicle speed is logged: calibrate the fine-grained rpm signal to the real road speed.
+    // This removes torque-converter / tyre slip and tyre-size errors (the integer km/h signal alone is too coarse to differentiate).
+    if (has(s, 'speed')) {
+      const ratio = new Float64Array(n).fill(NaN); let cnt = 0;
+      for (let i = 0; i < n; i++) if (s.speed[i] > 20 && vR[i] > 5) { ratio[i] = s.speed[i] / 3.6 / vR[i]; cnt++; }
+      if (cnt >= n * 0.6) {
+        const halfR = Math.max(3, Math.round(1.2 * sr / 2)); const k = new Float64Array(n);
+        for (let i = 0; i < n; i++) k[i] = qFit(s.time, ratio, i, halfR)[0];
+        const kMed = percentile(Array.from(k).filter(isNum), 0.5); for (let i = 0; i < n; i++) if (!isNum(k[i]) || k[i] < 0.7 || k[i] > 1.3) k[i] = kMed;
+        v = Float64Array.from(vR, (x, i) => x * k[i]); speedCal = true;
+        // light-load reference in the same gear (outside the pull) → separates slip from calibration
+        const D = L.data, ref = [];
+        for (let i = 0; i < L.rows; i++) { if (i >= pull.a && i <= pull.b) continue; const pd = D.pedal ? D.pedal[i] : (D.throttle ? D.throttle[i] : NaN); if (!(pd < 40) || !(D.speed[i] > 30) || !(D.rpm[i] > 1000)) continue; if (D.gear && D.gear[i] !== gear) continue; ref.push(D.speed[i] / 3.6 / (D.rpm[i] / 60 / ov * tyre.c)); }
+        const wotK = percentile(Array.from(k).filter((x, i) => s.time[i] - s.time[0] >= 0.3), 0.5);
+        const base = ref.length >= 5 ? percentile(ref, 0.5) : NaN;
+        res.slip = { wot: 1 - wotK, base: isNum(base) ? 1 - base : NaN, net: isNum(base) ? base - wotK : NaN, peak: isNum(base) ? base - Math.min(...Array.from(k)) : NaN };
+        res.ratioCheck = isNum(base) ? 1 / base - 1 : 1 / wotK - 1;
+      }
+    }
     const half = Math.max(3, Math.round(0.9 * sr / 2));
     const pts = [];
     for (let i = 0; i < n; i++) {
-      if (s.time[i] - s.time[0] < 0.3 || !(v[i] > 3)) continue;
+      if (s.time[i] - s.time[0] < 0.3 || s.time[n - 1] - s.time[i] < 0.2 || !(v[i] > 3)) continue; // skip throttle tip-in and the edge before the shift
       const a = qDeriv(s.time, v, i, half); if (!isNum(a)) continue;
       const F = m * rotF * a + 0.5 * rho * cda * v[i] * v[i] + crr * m * 9.81;
       const kwW = F * v[i] / 1000;
       pts.push({ rpm: s.rpm[i], whp: kwW * 1.35962, hp: kwW / (1 - loss) * 1.35962, kw: kwW / (1 - loss), nm: kwW / (1 - loss) * 9549.3 / s.rpm[i] });
     }
-    if (pts.length > 6) { const sm = smooth(Float64Array.from(pts.map(p => p.whp)), 3); pts.forEach((p, i) => { p.whp = sm[i]; p.hp = sm[i] / (1 - loss); p.kw = p.hp / 1.35962; p.nm = p.kw * 9549.3 / p.rpm; }); }
-    // sanity check of gearing/tyre against logged vehicle speed
+    if (pts.length > 6) { const sm = smooth(Float64Array.from(pts.map(p => p.whp)), 5); pts.forEach((p, i) => { p.whp = sm[i]; p.hp = sm[i] / (1 - loss); p.kw = p.hp / 1.35962; p.nm = p.kw * 9549.3 / p.rpm; }); }
     let ratioWarn = '';
-    if (has(s, 'speed')) {
-      const meas = []; for (let i = 0; i < n; i++) if (s.speed[i] > 25 && s.rpm[i] > 1500) meas.push(s.rpm[i] / s.speed[i]);
-      if (meas.length > 5) { const mr = percentile(meas, 0.5), er = ov * 60 / (tyre.c * 3.6); const d = mr / er - 1; res.ratioCheck = d; if (Math.abs(d) > 0.05) ratioWarn = ` Let op: de gelogde snelheid past ${d > 0 ? 'niet' : 'niet'} bij de ingestelde overbrenging/band (${(d * 100).toFixed(1)}% verschil) — controleer versnelling, eindoverbrenging en bandenmaat; dit verschil telt ongeveer dubbel door in het vermogen.`; }
-    }
+    if (!speedCal && has(s, 'speed')) res.notes.push('Snelheid is gelogd maar te weinig bruikbaar (≥ 20 km/h) voor kalibratie.');
+    if (speedCal && isNum(res.ratioCheck) && Math.abs(res.ratioCheck) > 0.04) res.notes.push(`Bij rustig rijden wijkt de verhouding toerental/snelheid ${(res.ratioCheck * 100).toFixed(1)}% af van de ingestelde overbrenging en band. Omdat de app met de gelogde snelheid rekent heeft dat weinig invloed, maar controleer de bandenmaat in Settings.`);
+    if (speedCal && res.slip && isNum(res.slip.net) && res.slip.net > 0.012) res.notes.push(`Onder vollast draaide de motor gemiddeld ${(res.slip.net * 100).toFixed(1)}% sneller dan bij rustig rijden in dezelfde versnelling (piek ${(res.slip.peak * 100).toFixed(1)}%). Dat is slip van de lock-up-koppeling van de automaat en/of van de achterbanden. De app rekent met de echte snelheid, dus hiervoor is gecorrigeerd — zonder correctie zou het vermogen ongeveer ${Math.round(res.slip.net * 200)}% te hoog uitvallen.`);
+    if (!has(s, 'speed')) res.notes.push('Geen voertuigsnelheid in deze log: de virtuele dyno rekent dan alleen met het toerental. Slip van de koppelomvormer en banden onder vollast telt dan als acceleratie mee, waardoor het vermogen enkele procenten (bij jouw auto gemeten ±5–8%) te hoog kan uitvallen. Zet "Speed" aan in de MHD-logger.');
     if (pts.length >= 6) {
       const pk = pts.reduce((a, b) => b.hp > a.hp ? b : a), tpk = pts.reduce((a, b) => b.nm > a.nm ? b : a);
-      let unc = 0.08; if (res.gearSrc !== 'gelogd') unc += 0.04; if (sr < 8) unc += 0.03; if (ratioWarn) unc += 0.05;
-      vd = { id: 'vdyno', name: 'Virtuele dyno — berekend uit het toerentalverloop (acceleratie van de auto)', kind: 'geschat', basis: 'wheel', pts, peakHp: pk.hp, peakHpRpm: pk.rpm, peakWhp: pk.whp, peakNm: tpk.nm, peakNmRpm: tpk.rpm, unc,
-        desc: `Snelheid = toerental ÷ (${ratios[gear - 1]} × ${fd}) × bandomtrek ${tyre.c.toFixed(3)} m (${tyre.src}); versnelling ${gear} (${res.gearSrc}). Acceleratie = afgeleide van een lokale kwadratische fit over ${(2 * half / sr).toFixed(1)} s. Kracht = m·k·a + ½·ρ·CdA·v² + Crr·m·g met m = ${m} kg, k (draaiende massa's) = ${rotF.toFixed(3)}, CdA = ${cda.toFixed(2)} m², Crr = ${crr}. Wielvermogen = kracht × snelheid; motorvermogen = wielvermogen ÷ (1 − ${(loss * 100).toFixed(0)}% aandrijflijnverlies).`,
-        warn: 'Dezelfde natuurkunde als een rollenbank (die meet ook acceleratie), maar dan op de weg. Grootste invloeden: het ingevulde gewicht (±50 kg ≈ ±3%), helling van de weg (1% helling ≈ 3–4%), wind, en de juiste versnelling/overbrenging/bandmaat. Rij de pull op een vlakke weg, bij voorkeur in beide richtingen.' + ratioWarn };
+      let unc = 0.07; if (res.gearSrc !== 'gelogd') unc += 0.04; if (sr < 8) unc += 0.03; if (!speedCal) unc += 0.05;
+      vd = { id: 'vdyno', speedCal, name: speedCal ? 'Virtuele dyno — acceleratie uit toerental, gekalibreerd op de gelogde snelheid' : 'Virtuele dyno — acceleratie uit het toerentalverloop (geen snelheid gelogd)', kind: 'geschat', basis: 'wheel', pts, peakHp: pk.hp, peakHpRpm: pk.rpm, peakWhp: pk.whp, peakNm: tpk.nm, peakNmRpm: tpk.rpm, unc,
+        desc: `Snelheid = toerental ÷ (${ratios[gear - 1]} × ${fd}) × bandomtrek ${tyre.c.toFixed(3)} m (${tyre.src}); versnelling ${gear} (${res.gearSrc})${speedCal ? '. Daarna per moment gekalibreerd op de gelogde voertuigsnelheid (lokale fit over 1,2 s), zodat slip van automaat en banden niet als acceleratie meetelt' : ''}. De laatste 0,2 s vóór het schakelen en de eerste 0,3 s na het intrappen tellen niet mee. Acceleratie = afgeleide van een lokale kwadratische fit over ${(2 * half / sr).toFixed(1)} s. Kracht = m·k·a + ½·ρ·CdA·v² + Crr·m·g met m = ${m} kg, k (draaiende massa's) = ${rotF.toFixed(3)}, CdA = ${cda.toFixed(2)} m², Crr = ${crr}. Wielvermogen = kracht × snelheid; motorvermogen = wielvermogen ÷ (1 − ${(loss * 100).toFixed(0)}% aandrijflijnverlies).`,
+        warn: 'Dezelfde natuurkunde als een rollenbank (die meet ook acceleratie), maar dan op de weg. Grootste invloeden: het ingevulde gewicht (±50 kg ≈ ±3%), helling van de weg (1% helling ≈ 3–4%), wind, en de juiste versnelling/overbrenging/bandmaat. Rij de pull op een vlakke weg, bij voorkeur in beide richtingen.' };
     } else res.notes.push('Virtuele dyno: te weinig bruikbare meetpunten in deze pull.');
   }
 
@@ -1151,19 +1176,26 @@ function diagnose(L, pull) {
       const severe = top.mn <= T.corrR;
       const leanToo = fk('lambda_lean');
       const iatHigh = st.iat && st.iat.max >= T.iatO;
+      let zlo = Infinity, zhi = -Infinity, ztot = 0, zlow = 0; ck.forEach(k => { for (let i = 0; i < n; i++) if (s[k][i] <= T.corrO) { zlo = Math.min(zlo, rpm[i]); zhi = Math.max(zhi, rpm[i]); ztot++; if (rpm[i] < 3500) zlow++; } });
+      const lowZone = ztot > 0 && zlow / ztot >= 0.6;
+      const zoneTxt = `Correcties tussen ${fmtInt(zlo)} en ${fmtInt(zhi)} rpm${lowZone ? ` — ${Math.round(zlow / ztot * 100)}% onder 3.500 rpm` : ''}`;
+      // dominant cylinder in other logs (helps tell hardware from tune)
+      let otherTxt = '';
+      try { const others = ST.logs.filter(r => r.id !== L.id).map(r => ST.cache.get(r.id)).filter(Boolean); const dom = others.map(X => { const xp = curPull(X); if (!xp) return null; const xs = pullSlice(X, xp); const xk = corrKeysOf(xs); if (!xk.length) return null; const c = xk.map(k => { let cn = 0; for (let i = 0; i < xs._n; i++) if (xs[k][i] <= T.corrO) cn++; return [P[k].cyl, cn]; }).sort((a, b) => b[1] - a[1]); return c[0][1] ? `${X.rec.version}: vooral cil. ${c[0][0]}` : null; }).filter(Boolean); if (dom.length) otherTxt = 'Andere logs — ' + dom.join('; '); } catch (e) { }
       if (share >= 0.6 && top.cnt >= 3) {
-        add({ id: 'cyl_single', sev: severe ? 'red' : 'orange', conf: top.cnt >= 8 ? 'waarschijnlijk' : 'mogelijk',
+        const otherCyl = otherTxt && !otherTxt.includes(`cil. ${top.cyl}`);
+        add({ id: 'cyl_single', sev: severe ? 'red' : 'orange', conf: otherCyl ? 'mogelijk' : top.cnt >= 8 ? 'waarschijnlijk' : 'mogelijk',
           title: `Ontsteking trekt vooral terug op cilinder ${top.cyl}`,
-          evidence: [`Cilinder ${top.cyl}: ${top.cnt}× een correctie ≤ ${T.corrO}°, slechtste ${top.mn.toFixed(2)}° bij ${fmtInt(r0(top.at))} rpm`, ...hit.slice(1).map(p => `Cilinder ${p.cyl}: ${p.cnt}× (slechtste ${p.mn.toFixed(2)}°)`), `${Math.round(share * 100)}% van alle correcties zit op cilinder ${top.cyl}`, (() => { const k = 'cor_cyl' + top.cyl; let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) if (s[k][i] <= T.corrO) { lo = Math.min(lo, rpm[i]); hi = Math.max(hi, rpm[i]); } return `Correcties tussen ${fmtInt(lo)} en ${fmtInt(hi)} rpm`; })()],
-          explain: `Als de klopregeling steeds op dezelfde cilinder ingrijpt, ligt de oorzaak meestal bij die cilinder zelf en niet bij de tune als geheel. De meest voorkomende oorzaken op een getunede B58 zijn een versleten of verkeerd afgestelde bougie, of een bobine die onder hoge cilinderdruk zwak wordt. Een injector die minder goed verstuift kan hetzelfde beeld geven.`,
+          evidence: [`Cilinder ${top.cyl}: ${top.cnt}× een correctie ≤ ${T.corrO}°, slechtste ${top.mn.toFixed(2)}° bij ${fmtInt(r0(top.at))} rpm`, ...hit.slice(1).map(p => `Cilinder ${p.cyl}: ${p.cnt}× (slechtste ${p.mn.toFixed(2)}°)`), `${Math.round(share * 100)}% van alle correcties zit op cilinder ${top.cyl}`, ...(otherTxt ? [otherTxt] : []), (() => { const k = 'cor_cyl' + top.cyl; let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) if (s[k][i] <= T.corrO) { lo = Math.min(lo, rpm[i]); hi = Math.max(hi, rpm[i]); } return `Correcties tussen ${fmtInt(lo)} en ${fmtInt(hi)} rpm`; })()],
+          explain: `Als de klopregeling steeds op dezelfde cilinder ingrijpt, ligt de oorzaak meestal bij die cilinder zelf en niet bij de tune als geheel. De meest voorkomende oorzaken op een getunede B58 zijn een versleten of verkeerd afgestelde bougie, of een bobine die onder hoge cilinderdruk zwak wordt. Een injector die minder goed verstuift kan hetzelfde beeld geven.` + (otherCyl ? ' Let op: in je andere logs zit de klopregeling vooral op een andere cilinder. Dat maakt een defect onderdeel op deze cilinder minder waarschijnlijk en wijst eerder op de tune of de brandstof.' : ''),
           steps: [`Lees foutcodes uit (misfire-codes voor cilinder ${top.cyl}).`, `Wissel de bobine van cilinder ${top.cyl} met een naastgelegen cilinder en maak een nieuwe log onder dezelfde omstandigheden.`, `Verhuist de correctie mee naar de andere cilinder → de bobine is de oorzaak. Blijft hij op cilinder ${top.cyl} → bougie of injector.`, 'Controleer de bougies: leeftijd, elektrodeafstand en warmtegraad (vraag je tuner welke bougie en afstand bij deze map horen).', 'Blijft het na nieuwe bougies en bobinewissel op dezelfde cilinder: laat de injector van die cilinder controleren (sproeibeeld/lekkage).'],
           parts: [{ p: `Bougie cilinder ${top.cyl} (bij voorkeur hele set)`, a: 'nakijken / vervangen', w: 'meest voorkomende oorzaak; bij een getunede motor slijten bougies sneller' }, { p: `Bobine cilinder ${top.cyl}`, a: 'wisseltest, vervangen indien de fout meeverhuist', w: 'een zwakke bobine geeft vonkproblemen onder hoge cilinderdruk' }, { p: `Injector cilinder ${top.cyl}`, a: 'laten controleren', w: 'als bougie en bobine het niet oplossen' }],
           tuner: `De klopregeling grijpt vooral in op cilinder ${top.cyl} (tot ${top.mn.toFixed(1)}°). Welke bougie en elektrodeafstand adviseer je bij deze map?` });
       } else if (hit.length >= 2) {
         add({ id: 'cyl_multi', sev: severe || leanToo ? 'red' : 'orange', conf: 'mogelijk',
           title: 'Ontsteking trekt terug op meerdere cilinders',
-          evidence: hit.map(p => `Cilinder ${p.cyl}: ${p.cnt}× (slechtste ${p.mn.toFixed(2)}° bij ${fmtInt(r0(p.at))} rpm)`).concat(iatHigh ? [`IAT tot ${st.iat.max.toFixed(0)} °C`] : []).concat(leanToo ? ['Mengsel tegelijk aan de arme kant'] : []),
-          explain: 'Als meerdere cilinders tegelijk terugregelen, is de oorzaak meestal iets dat alle cilinders raakt: brandstofkwaliteit, (te) hoge inlaattemperatuur, een te agressieve ontstekingstabel voor de omstandigheden, of een mengsel dat te arm is.',
+          evidence: hit.map(p => `Cilinder ${p.cyl}: ${p.cnt}× (slechtste ${p.mn.toFixed(2)}° bij ${fmtInt(r0(p.at))} rpm)`).concat([zoneTxt]).concat(iatHigh ? [`IAT tot ${st.iat.max.toFixed(0)} °C`] : [`IAT laag (max ${st.iat ? st.iat.max.toFixed(0) : '?'} °C) — warmte is hier geen verklaring`]).concat(leanToo ? ['Mengsel tegelijk aan de arme kant'] : []).concat(otherTxt ? [otherTxt] : []),
+          explain: 'Als meerdere cilinders tegelijk terugregelen, is de oorzaak meestal iets dat alle cilinders raakt: brandstofkwaliteit, (te) hoge inlaattemperatuur, een te agressieve ontstekingstabel voor de omstandigheden, of een mengsel dat te arm is.' + (lowZone ? ' Hier zit het vooral in het lage toerentalgebied waar de boost net is opgebouwd: daar is de cilinderdruk (en het koppel) het hoogst en de klopgrens het krapst. Dat wijst eerder op de ontsteking/boost in dat gebied van de map dan op een defect onderdeel.' : ''),
           steps: ['Tank verse Euro 98 bij een vertrouwd tankstation en log opnieuw (tankvulling is een veelvoorkomende oorzaak).', 'Log met koele motor-/inlaattemperaturen (niet direct na stilstand of meerdere pulls achter elkaar).', 'Controleer de staat van alle bougies.', leanToo ? 'Laat het mengsel controleren: de combinatie van arm mengsel en klopregeling is ongunstig.' : 'Bespreek met je tuner of de ontsteking in dit gebied bij deze omstandigheden te scherp is.'],
           parts: [{ p: 'Bougies (set)', a: 'nakijken', w: 'slijtage of verkeerde warmtegraad geeft klopneiging' }, { p: 'Brandstof (tankvulling)', a: 'verse Euro 98 tanken', w: 'slechte of oude brandstof verlaagt de klopgrens' }],
           tuner: 'Er zijn timing corrections op meerdere cilinders. Is de ontsteking in dit toerentalgebied te scherp voor Euro 98 bij deze temperaturen?' });
@@ -1179,6 +1211,16 @@ function diagnose(L, pull) {
         tuner: 'In deze log zie ik tegelijk een arm mengsel en forse klopregeling. Kun je dit met voorrang bekijken?' });
     }
   }
+
+  /* ---------- 1b. Drivetrain slip under full load (needs logged speed) ---------- */
+  try { const pw = powerOf(L, pull); const sl = pw.slip;
+    if (sl && isNum(sl.net) && sl.net >= 0.04) { const prof = profileOf(L.rec); const tcu = prof.tcu && !/^Geen/.test(prof.tcu);
+      add({ id: 'slip', sev: 'orange', conf: 'te onderzoeken', title: 'Motor draait onder vollast duidelijk sneller dan de wielen',
+        evidence: [`Gemiddeld ${(sl.net * 100).toFixed(1)}% meer toerental per km/h dan bij rustig rijden in dezelfde versnelling (piek ${(sl.peak * 100).toFixed(1)}%)`, has(s, 'torque') ? `Gerapporteerd koppel max ${fmtInt(maxOf(s.torque))} Nm` : ''].filter(Boolean),
+        explain: 'Dit is slip tussen motor en weg: de lock-up-koppeling van de automaat en/of de achterbanden. Een paar procent bandenslip onder vollast is normaal. Meer wijst op een lock-up die niet volledig sluit. De automaat bepaalt zijn klemdruk mede op het koppel dat de DME rapporteert; als de tune minder koppel rapporteert dan de motor maakt, kan de klemdruk te laag zijn. Zonder snelheid van de achterwielen is band- en koppelingsslip niet te scheiden.',
+        steps: ['Herhaal de log op droog asfalt met goede banden en dezelfde versnelling.', `Bespreek met je tuner of het gerapporteerde koppel en de transmissie-instellingen${tcu ? ' (' + prof.tcu + ')' : ' (een TCU-flash zoals xHP kan de klemdruk aanpassen)'} passen bij het werkelijke koppel.`, 'Laat bij twijfel de automaatolie en adaptaties controleren.'],
+        parts: [{ p: 'Automaat: lock-up / olie / adaptaties', a: 'laten controleren bij aanhoudende slip', w: 'slip onder vollast' }], tuner: 'De motor draait onder vollast enkele procenten sneller dan de wielen. Is de lock-up van de automaat voldoende geklemd bij dit koppel, en klopt het gerapporteerde koppel richting de TCU?' }); }
+  } catch (e) { }
 
   /* ---------- 2. Boost: leak / turbo limit / wastegate / spool ---------- */
   const bu = fk('boost_under'), bo = fk('boost_over');
@@ -1922,8 +1964,8 @@ const CMP_METRICS = [
   { k: 'boost_dev', l: 'Boost deviation |act − target|', u: 'bar', dir: -1, tol: 0.02, d: 2, derive: s => has(s, 'boost_act') && has(s, 'boost_tgt') ? s.boost_act.map((v, i) => Math.abs(v - s.boost_tgt[i])) : null },
   { k: 'wgdc', l: 'WGDC', u: '%', dir: 0, tol: 2, d: 1 },
   { k: 'airmass', l: 'Air mass', u: 'kg/h', dir: 1, tolPct: 2, d: 0 },
-  { k: 'ign_mean', l: 'Ignition timing (gem. cil.)', u: '°', dir: 1, tol: 0.3, d: 2, derive: s => { const ik = ignKeysOf(s); if (ik.length) return Float64Array.from({ length: s._n }, (_, i) => mean(ik.map(k => s[k][i]))); return has(s, 'ign_avg') ? s.ign_avg : null; } },
-  ...CYL.map(n => ({ k: 'ign_cyl' + n, l: `Ignition timing cil. ${n}`, u: '°', dir: 1, tol: 0.3, d: 2, sub: true })),
+  { k: 'ign_mean', l: 'Ignition timing (gem. cil.)', u: '°', dir: 0, tol: 0.3, d: 2, derive: s => { const ik = ignKeysOf(s); if (ik.length) return Float64Array.from({ length: s._n }, (_, i) => mean(ik.map(k => s[k][i]))); return has(s, 'ign_avg') ? s.ign_avg : null; } },
+  ...CYL.map(n => ({ k: 'ign_cyl' + n, l: `Ignition timing cil. ${n}`, u: '°', dir: 0, tol: 0.3, d: 2, sub: true })),
   { k: 'corr_worst', l: 'Timing corrections (slechtste cil.)', u: '°', dir: 1, tol: 0.3, d: 2, stat: 'min', derive: s => { const ck = corrKeysOf(s); return ck.length ? Float64Array.from({ length: s._n }, (_, i) => Math.min(...ck.map(k => isNum(s[k][i]) ? s[k][i] : 0))) : null; } },
   { k: 'lambda_act', l: 'Lambda actual', u: 'λ', dir: 0, tol: 0.01, d: 3 },
   { k: 'afr_act', l: 'AFR actual', u: 'AFR', dir: 0, tol: 0.15, d: 2, derive: s => has(s, 'lambda_act') ? s.lambda_act.map(v => v * stoich()) : null },
@@ -1937,7 +1979,7 @@ const CMP_METRICS = [
 ];
 function seriesFor(L, pull, m) {
   const s = pullSlice(L, pull); let a;
-  if (m.power) { const pw = powerOf(L, pull); if (!pw.ok) return null; const meth = pw.methods[0]; return { series: meth.pts.map(p => [p.rpm, isNum(p.hpC) ? p.hpC : p.hp]).sort((x, y) => x[0] - y[0]), method: meth.id + (pw.cf ? pw.cf.std : '') }; }
+  if (m.power) { const pw = powerOf(L, pull); if (!pw.ok) return null; const meth = pw.methods[0]; return { series: meth.pts.map(p => [p.rpm, isNum(p.hpC) ? p.hpC : p.hp]).sort((x, y) => x[0] - y[0]), method: meth.id + (meth.speedCal ? '+snelheid' : '') + (pw.cf ? pw.cf.std : '') }; }
   a = m.derive ? m.derive(s) : (has(s, m.k) ? s[m.k] : null);
   if (!a || !has(s, 'rpm')) return null;
   return { series: rpmSeries(s.rpm, a) };
@@ -1977,7 +2019,7 @@ function compareTwo(B, bp, L, lp) {
   CMP_METRICS.forEach(m => {
     const sb = seriesFor(B, bp, m), sl = seriesFor(L, lp, m);
     if (!sb || !sl) { res.rows.push({ m, missing: !sb && !sl ? 'beide' : !sb ? 'basis' : 'deze log' }); return; }
-    if (m.power && sb.method !== sl.method) { res.rows.push({ m, missing: 'andere berekeningsmethode' }); return; }
+    if (m.power && sb.method !== sl.method) { res.rows.push({ m, missing: /snelheid/.test(sb.method + sl.method) ? 'één log met en één zonder snelheidscorrectie — niet eerlijk te vergelijken' : 'andere berekeningsmethode' }); return; }
     const vb = res.grid.map(x => interp(sb.series, x)), vl = res.grid.map(x => interp(sl.series, x));
     const stat = m.stat || 'mean'; const agg = a => stat === 'min' ? Math.min(...a.filter(isNum)) : mean(a);
     const b = agg(vb), v = agg(vl), pk = [Math.max(...vb.filter(isNum)), Math.max(...vl.filter(isNum))];
@@ -2357,6 +2399,7 @@ async function initData() {
     if (+p.crr === 0.013) p.crr = 0.012;
     p.physVer = 2; await DB.put('profiles', p);
   }
+  for (const p of ST.profiles) if (!(p.physVer >= 3)) { if (+p.cd === 0.27 && +p.frontal === 2.22) { p.cd = 0.29; p.frontal = 2.2; } p.physVer = 3; await DB.put('profiles', p); }
   const ap = await DB.get('settings', 'activeProfile'); ST.activeProfileId = ap && ST.profiles.find(p => p.id === ap.value) ? ap.value : ST.profiles[0].id;
   ST.logs = (await DB.all('logs')).sort((a, b) => a.order - b.order);
   const al = await DB.get('settings', 'activeLog'); ST.activeId = al && recById(al.value) ? al.value : (ST.logs.length ? ST.logs[ST.logs.length - 1].id : null);
