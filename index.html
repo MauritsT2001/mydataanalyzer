@@ -293,8 +293,8 @@ const DEFAULT_PROFILE = {
   fuel: 'Euro 98', software: 'MHD Custom Tune', map: 'Base Map van tuner',
   transmission: 'ZF 8HP automaat', drive: 'Achterwielaandrijving', tcu: 'Geen (standaard)', hpfpType: 'gen1', injLimit: 92,
   // physics assumptions (editable) for power estimation
-  mass: 1720, cd: 0.27, frontal: 2.22, crr: 0.013, rho: 1.20, drivetrainLoss: 15,
-  finalDrive: 2.81, gearRatios: '5.000, 3.200, 2.143, 1.720, 1.314, 1.000, 0.822, 0.640', tireCirc: 2.03
+  mass: 1640, cd: 0.27, frontal: 2.22, crr: 0.012, rho: 1.20, drivetrainLoss: 15, tireSize: '255/40 R18', physVer: 2,
+  finalDrive: 2.81, gearRatios: '5.000, 3.200, 2.143, 1.720, 1.314, 1.000, 0.822, 0.640', tireCirc: ''
 };
 const VERSION_PRESETS = ['Stock / Original', 'Base Map', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Final Tune'];
 const DEFAULT_SETTINGS = {
@@ -622,7 +622,7 @@ function mode(arr) { const m = new Map(); let best = NaN, bc = 0; for (const v o
 /* -------- Gear estimation from RPM/speed (labelled as estimate) -------- */
 function estimateGear(rpm, kmh, prof) {
   const ratios = String(prof.gearRatios || '').split(/[,;\s]+/).map(Number).filter(v => v > 0);
-  const fd = +prof.finalDrive, circ = +prof.tireCirc;
+  const fd = +prof.finalDrive, circ = tyreCircOf(prof).c;
   if (!ratios.length || !(fd > 0) || !(circ > 0) || !(kmh > 8) || !(rpm > 900)) return NaN;
   const wheelRpm = (kmh / 3.6) / circ * 60;
   const overall = rpm / wheelRpm / fd;
@@ -993,60 +993,110 @@ function analyze(L, pull, S) {
 function sevSummary(F) { const c = { red: 0, orange: 0, green: 0, gray: 0 }; F.forEach(f => c[f.sev]++); c.overall = c.red ? 'red' : c.orange ? 'orange' : c.green ? 'green' : 'gray'; return c; }
 
 /* ---------------- Power estimation ---------------- */
+/* ---------- helpers for power estimation ---------- */
+// derivative dy/dt at index i from a local quadratic least-squares fit (robust against integer-rpm steps and uneven sample times)
+function qDeriv(t, y, i, half) {
+  const a = Math.max(0, i - half), b = Math.min(t.length - 1, i + half);
+  let S0 = 0, S1 = 0, S2 = 0, S3 = 0, S4 = 0, T0 = 0, T1 = 0, T2 = 0;
+  for (let j = a; j <= b; j++) { const x = t[j] - t[i], yy = y[j]; if (!isNum(x) || !isNum(yy)) continue; const x2 = x * x; S0++; S1 += x; S2 += x2; S3 += x2 * x; S4 += x2 * x2; T0 += yy; T1 += x * yy; T2 += x2 * yy; }
+  if (S0 < 4) return NaN;
+  // solve 3x3 normal equations [S0 S1 S2;S1 S2 S3;S2 S3 S4]·c = [T0 T1 T2], return c1
+  const M = [[S0, S1, S2, T0], [S1, S2, S3, T1], [S2, S3, S4, T2]];
+  for (let c = 0; c < 3; c++) { let p = c; for (let r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; [M[c], M[p]] = [M[p], M[c]]; if (Math.abs(M[c][c]) < 1e-12) return NaN; for (let r = 0; r < 3; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k < 4; k++) M[r][k] -= f * M[c][k]; } }
+  return M[1][3] / M[1][1];
+}
+// dynamic rolling circumference from a tyre size like "255/40 R18" (≈ 0.97·π·d, loaded tyre)
+function tyreCircFromSize(sz) { const m = String(sz || '').match(/(\d{3})\s*\/\s*(\d{2})\s*Z?R?\s*(\d{2})/i); if (!m) return NaN; const d = (+m[3] * 25.4 + 2 * +m[1] * +m[2] / 100) / 1000; return d * Math.PI * 0.97; }
+function tyreCircOf(prof) { const man = parseFloat(prof.tireCirc); if (man > 1.4 && man < 2.6) return { c: man, src: 'handmatig ingevuld' }; const c = tyreCircFromSize(prof.tireSize || '255/40 R18'); return { c: isNum(c) ? c : 2.017, src: `berekend uit ${prof.tireSize || '255/40 R18'}` }; }
+function gearRatiosOf(prof) { return String(prof.gearRatios || '').split(/[,;\s]+/).map(Number).filter(x => x > 0); }
+
 function estimatePower(L, pull, prof) {
   const res = { methods: [], ok: false, notes: [] };
   if (!pull) { res.reason = 'Geen vollast-pull gevonden.'; return res; }
   const s = pullSlice(L, pull); const n = s._n; const loss = clamp(+prof.drivetrainLoss || 15, 0, 40) / 100;
-  // Method A: ECU calculated torque × rpm
+  const sr = L.meta.sampleRate, dur = s.time ? s.time[n - 1] - s.time[0] : NaN;
+  const ratios = gearRatiosOf(prof), fd = +prof.finalDrive || 2.81;
+  const manualGear = parseInt(L.rec && L.rec.manualGear);
+  const gear = isNum(pull.gear) ? pull.gear : (manualGear > 0 ? manualGear : NaN);
+  res.gear = gear; res.gearSrc = isNum(pull.gear) ? (pull.gearEst ? 'geschat uit snelheid' : 'gelogd') : (manualGear > 0 ? 'handmatig gekozen' : null);
+  const m = +prof.mass, cda = (+prof.cd) * (+prof.frontal), crr = +prof.crr, rho = +prof.rho || 1.2;
+  const tyre = tyreCircOf(prof);
+
+  /* ---- Method 1: virtual dyno from the rpm rise (vehicle acceleration) ---- */
+  let vd = null;
+  if (!(s.time && isNum(sr) && sr >= 4 && n >= 10 && dur >= 2)) res.notes.push('Virtuele dyno vereist een tijdkolom (≥ 4 Hz) en een pull van minstens 2 seconden.');
+  else if (!isNum(gear) || !ratios[gear - 1]) res.notes.push('Virtuele dyno: de versnelling van deze pull is onbekend. Kies hieronder de versnelling (of log "Gear") om het vermogen uit de acceleratie te berekenen.');
+  else if (!(m > 500 && cda > 0)) res.notes.push('Virtuele dyno: vul het voertuiggewicht en de luchtweerstand in bij Settings.');
+  else {
+    const ov = ratios[gear - 1] * fd, rotF = 1.04 + 0.0025 * ov * ov;
+    const v = Float64Array.from(s.rpm, r => r / 60 / ov * tyre.c);
+    const half = Math.max(3, Math.round(0.9 * sr / 2));
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      if (s.time[i] - s.time[0] < 0.3 || !(v[i] > 3)) continue;
+      const a = qDeriv(s.time, v, i, half); if (!isNum(a)) continue;
+      const F = m * rotF * a + 0.5 * rho * cda * v[i] * v[i] + crr * m * 9.81;
+      const kwW = F * v[i] / 1000;
+      pts.push({ rpm: s.rpm[i], whp: kwW * 1.35962, hp: kwW / (1 - loss) * 1.35962, kw: kwW / (1 - loss), nm: kwW / (1 - loss) * 9549.3 / s.rpm[i] });
+    }
+    if (pts.length > 6) { const sm = smooth(Float64Array.from(pts.map(p => p.whp)), 3); pts.forEach((p, i) => { p.whp = sm[i]; p.hp = sm[i] / (1 - loss); p.kw = p.hp / 1.35962; p.nm = p.kw * 9549.3 / p.rpm; }); }
+    // sanity check of gearing/tyre against logged vehicle speed
+    let ratioWarn = '';
+    if (has(s, 'speed')) {
+      const meas = []; for (let i = 0; i < n; i++) if (s.speed[i] > 25 && s.rpm[i] > 1500) meas.push(s.rpm[i] / s.speed[i]);
+      if (meas.length > 5) { const mr = percentile(meas, 0.5), er = ov * 60 / (tyre.c * 3.6); const d = mr / er - 1; res.ratioCheck = d; if (Math.abs(d) > 0.05) ratioWarn = ` Let op: de gelogde snelheid past ${d > 0 ? 'niet' : 'niet'} bij de ingestelde overbrenging/band (${(d * 100).toFixed(1)}% verschil) — controleer versnelling, eindoverbrenging en bandenmaat; dit verschil telt ongeveer dubbel door in het vermogen.`; }
+    }
+    if (pts.length >= 6) {
+      const pk = pts.reduce((a, b) => b.hp > a.hp ? b : a), tpk = pts.reduce((a, b) => b.nm > a.nm ? b : a);
+      let unc = 0.08; if (res.gearSrc !== 'gelogd') unc += 0.04; if (sr < 8) unc += 0.03; if (ratioWarn) unc += 0.05;
+      vd = { id: 'vdyno', name: 'Virtuele dyno — berekend uit het toerentalverloop (acceleratie van de auto)', kind: 'geschat', basis: 'wheel', pts, peakHp: pk.hp, peakHpRpm: pk.rpm, peakWhp: pk.whp, peakNm: tpk.nm, peakNmRpm: tpk.rpm, unc,
+        desc: `Snelheid = toerental ÷ (${ratios[gear - 1]} × ${fd}) × bandomtrek ${tyre.c.toFixed(3)} m (${tyre.src}); versnelling ${gear} (${res.gearSrc}). Acceleratie = afgeleide van een lokale kwadratische fit over ${(2 * half / sr).toFixed(1)} s. Kracht = m·k·a + ½·ρ·CdA·v² + Crr·m·g met m = ${m} kg, k (draaiende massa's) = ${rotF.toFixed(3)}, CdA = ${cda.toFixed(2)} m², Crr = ${crr}. Wielvermogen = kracht × snelheid; motorvermogen = wielvermogen ÷ (1 − ${(loss * 100).toFixed(0)}% aandrijflijnverlies).`,
+        warn: 'Dezelfde natuurkunde als een rollenbank (die meet ook acceleratie), maar dan op de weg. Grootste invloeden: het ingevulde gewicht (±50 kg ≈ ±3%), helling van de weg (1% helling ≈ 3–4%), wind, en de juiste versnelling/overbrenging/bandmaat. Rij de pull op een vlakke weg, bij voorkeur in beide richtingen.' + ratioWarn };
+    } else res.notes.push('Virtuele dyno: te weinig bruikbare meetpunten in deze pull.');
+  }
+
+  /* ---- Method 2: ECU-reported torque × rpm ---- */
+  let ecu = null;
   if (has(s, 'torque') && has(s, 'rpm')) {
     const tq = smooth(s.torque, 3); const pts = [];
     for (let i = 0; i < n; i++) if (isNum(tq[i]) && isNum(s.rpm[i]) && s.rpm[i] > 1000) { const kw = tq[i] * s.rpm[i] / 9549.3; pts.push({ rpm: s.rpm[i], nm: tq[i], kw, hp: kw * 1.35962, whp: kw * 1.35962 * (1 - loss) }); }
-    // detect clipping (torque flat at maximum)
+    // masking / clipping: torque should follow air per revolution; if air/rev keeps rising but reported torque stays flat, the value is capped
+    let masked = false, maskTxt = '';
+    if (has(s, 'airmass')) {
+      const lo = pull.rpmStart + (pull.rpmEnd - pull.rpmStart) * 0.6; let i0 = -1;
+      for (let i = 0; i < n; i++) if (s.rpm[i] >= lo) { i0 = i; break; }
+      if (i0 >= 0 && n - i0 >= 5) {
+        const apr = i => s.airmass[i] / s.rpm[i];
+        const aprG = mean([apr(n - 1), apr(n - 2), apr(n - 3)]) / mean([apr(i0), apr(i0 + 1), apr(i0 + 2)]) - 1;
+        const tqG = mean([s.torque[n - 1], s.torque[n - 2], s.torque[n - 3]]) / mean([s.torque[i0], s.torque[i0 + 1], s.torque[i0 + 2]]) - 1;
+        if (aprG >= 0.08 && tqG < 0.5 * aprG) { masked = true; maskTxt = `In het laatste deel van de pull steeg de luchtmassa per omwenteling met ${(aprG * 100).toFixed(0)}%, maar het gerapporteerde koppel maar ${(tqG * 100).toFixed(0)}%. Het ECU-koppel lijkt dus begrensd of bewust laag gerapporteerd (veel tunes doen dat om de automaat te ontzien).`; }
+      }
+    }
     const mx = maxOf(s.torque); let flat = 0; for (let i = 0; i < n; i++) if (Math.abs(s.torque[i] - mx) < 0.5) flat++;
     const clipped = flat / n > 0.25;
     if (pts.length >= 5) {
-      const pk = pts.reduce((a, b) => b.hp > a.hp ? b : a); const tpk = pts.reduce((a, b) => b.nm > a.nm ? b : a);
-      res.methods.push({ id: 'ecu', name: 'Berekend uit ECU calculated torque × RPM', kind: 'berekend', basis: 'crank', pts, peakHp: pk.hp, peakHpRpm: pk.rpm, peakWhp: pk.whp, peakNm: tpk.nm, peakNmRpm: tpk.rpm, unc: clipped ? 0.2 : 0.15,
-        desc: `P [kW] = koppel [Nm] × toerental [rpm] / 9549. Koppel = door de DME berekend (gemodelleerd) koppel, niet gemeten. Wielvermogen = motorvermogen × (1 − ${(loss * 100).toFixed(0)}% aandrijflijnverlies, instelbaar).`,
-        warn: clipped ? 'Het ECU-koppel ligt een groot deel van de pull vlak op het maximum — waarschijnlijk begrensd/geclipt. Het werkelijke koppel kan hoger liggen.' : 'Het ECU-koppelmodel wordt door de tune (load/koppeltabellen) beïnvloed en kan op getunede motoren significant afwijken.' });
+      const pk = pts.reduce((a, b) => b.hp > a.hp ? b : a), tpk = pts.reduce((a, b) => b.nm > a.nm ? b : a);
+      ecu = { id: 'ecu', name: 'ECU-koppel × toerental (koppel zoals de DME het rapporteert)', kind: 'berekend', basis: 'crank', pts, peakHp: pk.hp, peakHpRpm: pk.rpm, peakWhp: pk.whp, peakNm: tpk.nm, peakNmRpm: tpk.rpm, unc: masked || clipped ? 0.25 : 0.15, masked: masked || clipped,
+        desc: `P [kW] = koppel [Nm] × toerental / 9549, met het koppel uit "${esc(L.conv.torque.name)}". Dit is een rekenmodel in de DME (op basis van lucht, ontsteking en tabellen van de tune), geen meting. Wielvermogen = motorvermogen × (1 − ${(loss * 100).toFixed(0)}%).`,
+        warn: maskTxt || (clipped ? 'Het ECU-koppel ligt een groot deel van de pull vlak op het maximum — waarschijnlijk begrensd. Het werkelijke koppel ligt hoger.' : 'Bij getunede motoren met een grotere turbo wijkt het ECU-koppel vaak flink af van de werkelijkheid, omdat de koppeltabellen van de tune niet op de nieuwe hardware zijn afgestemd of bewust laag worden gehouden voor de automaat.') };
     }
-  } else res.notes.push('ECU calculated torque niet gelogd.');
-  // Method B: vehicle acceleration (road physics)
-  const sr = L.meta.sampleRate;
-  if (has(s, 'speed') && s.time && isNum(sr) && sr >= 4 && n >= 10 && (s.time[n - 1] - s.time[0]) >= 2) {
-    const m = +prof.mass, cda = (+prof.cd) * (+prof.frontal), crr = +prof.crr, rho = +prof.rho || 1.2;
-    if (m > 500 && cda > 0) {
-      // speed resolution -> smoothing window
-      const sp = Array.from(s.speed); const intOnly = sp.every(v => !isNum(v) || Math.abs(v - Math.round(v)) < 1e-6);
-      const win = Math.max(3, Math.round(sr * (intOnly ? 0.8 : 0.4)) | 1);
-      const v = smooth(Float64Array.from(sp.map(x => x / 3.6)), win);
-      const ratios = String(prof.gearRatios).split(/[,;\s]+/).map(Number).filter(x => x > 0);
-      const gr = isNum(pull.gear) && ratios[pull.gear - 1] ? ratios[pull.gear - 1] * (+prof.finalDrive || 2.81) : NaN;
-      const rotF = isNum(gr) ? 1.04 + 0.0025 * gr * gr : 1.10;
-      const pts = []; const h = Math.max(1, Math.round(win / 2));
-      // consistency: speed/rpm ratio stable (no slip / shift)
-      const ratio = []; for (let i = 0; i < n; i++) if (s.speed[i] > 10) ratio.push(s.rpm[i] / s.speed[i]);
-      const rcv = ratio.length ? (percentile(ratio, .9) - percentile(ratio, .1)) / percentile(ratio, .5) : 1;
-      for (let i = h; i < n - h; i++) {
-        const dt = s.time[i + h] - s.time[i - h]; if (!(dt > 0)) continue;
-        const a = (v[i + h] - v[i - h]) / dt; const vi = v[i];
-        if (!(vi > 3)) continue;
-        const F = m * rotF * a + 0.5 * rho * cda * vi * vi + crr * m * 9.81;
-        const kwW = F * vi / 1000; const whp = kwW * 1.35962; const hp = whp / (1 - loss);
-        pts.push({ rpm: s.rpm[i], whp, hp, kw: kwW / (1 - loss), nm: (kwW / (1 - loss)) * 9549.3 / s.rpm[i] });
-      }
-      const sm = pts.length > 6 ? smooth(Float64Array.from(pts.map(p => p.whp)), 5) : null;
-      if (sm) pts.forEach((p, i) => { p.whp = sm[i]; p.hp = sm[i] / (1 - loss); p.kw = p.hp / 1.35962; p.nm = p.kw * 9549.3 / p.rpm; });
-      if (pts.length >= 6 && rcv < 0.08) {
-        const pk = pts.reduce((a, b) => b.whp > a.whp ? b : a); const tpk = pts.reduce((a, b) => b.nm > a.nm ? b : a);
-        const unc = (sr >= 10 && !intOnly) ? 0.10 : (sr >= 8 ? 0.15 : 0.2);
-        res.methods.push({ id: 'accel', name: 'Geschat uit voertuigacceleratie (rijweerstandsmodel)', kind: 'geschat', basis: 'wheel', pts, peakHp: pk.hp, peakHpRpm: pk.rpm, peakWhp: pk.whp, peakNm: tpk.nm, peakNmRpm: tpk.rpm, unc,
-          desc: `F = m·k·a + ½·ρ·CdA·v² + Crr·m·g, P = F·v. m = ${m} kg, k (rotatietraagheid) = ${rotF.toFixed(3)}${isNum(gr) ? ` (versnelling ${pull.gear}${pull.gearEst ? ', geschat' : ''})` : ' (versnelling onbekend, standaard)'}, CdA = ${cda.toFixed(3)} m², Crr = ${crr}. Snelheid afgevlakt over ${win} samples${intOnly ? ' (snelheid in hele km/h gelogd → grovere resolutie)' : ''}. Motorvermogen = wielvermogen / (1 − ${(loss * 100).toFixed(0)}%).`,
-          warn: 'Gevoelig voor helling van de weg, wind, voertuiggewicht (bestuurder/brandstof), wielslip en de nauwkeurigheid van de snelheidsmeting. Gebruik een vlakke weg en rij de pull bij voorkeur in beide richtingen.' });
-      } else if (pts.length >= 6) res.notes.push('Snelheid/RPM-verhouding is niet constant tijdens de pull (wielslip, schakelen of koppelomvormer) — acceleratiemethode niet betrouwbaar.');
-    }
-  } else res.notes.push('Acceleratiemethode vereist voertuigsnelheid + tijd met ≥ 4 Hz en een pull van ≥ 2 s.');
-  if (pull.rpmEnd < 5500 && res.methods.length) res.notes.push(`De pull eindigt bij ${fmtInt(pull.rpmEnd)} rpm. Het getoonde piekvermogen is het maximum binnen het gelogde bereik; het werkelijke piekvermogen ligt waarschijnlijk hoger. Log een pull tot de begrenzer voor een volledige curve.`);
+  } else res.notes.push('ECU-koppel niet gelogd.');
+
+  if (vd) res.methods.push(vd);
+  if (ecu) res.methods.push(ecu);
+  // compare the two
+  if (vd && ecu) {
+    const hi = pull.rpmStart + (pull.rpmEnd - pull.rpmStart) * 0.5;
+    const r = []; vd.pts.forEach(p => { if (p.rpm < hi) return; const e = ecu.pts.reduce((a, b) => Math.abs(b.rpm - p.rpm) < Math.abs(a.rpm - p.rpm) ? b : a); if (e && e.nm > 50) r.push(p.nm / e.nm); });
+    if (r.length >= 3) { const q = percentile(r, 0.5); res.ecuRatio = q; if (q > 1.10) res.notes.push(`De virtuele dyno meet in de bovenste helft van de pull ongeveer ${Math.round((q - 1) * 100)}% méér koppel dan de DME rapporteert. Het ECU-koppel is hier dus geen goede maat voor het echte vermogen.`); else if (q < 0.9) res.notes.push(`De virtuele dyno meet ongeveer ${Math.round((1 - q) * 100)}% minder dan het ECU-koppel. Controleer het ingevulde gewicht, de versnelling en de bandenmaat, en of de weg vlak was.`); else res.notes.push('Virtuele dyno en ECU-koppel komen binnen 10% overeen.'); }
+  }
+  // completeness of the pull
+  if (res.methods.length) {
+    const reasons = [];
+    if (pull.rpmEnd < 5500) reasons.push(`de pull stopt bij ${fmtInt(pull.rpmEnd)} rpm`);
+    if (has(s, 'boost_act') && has(s, 'boost_tgt')) { const ba = mean([s.boost_act[n - 1], s.boost_act[n - 2], s.boost_act[n - 3]]), bt = mean([s.boost_tgt[n - 1], s.boost_tgt[n - 2], s.boost_tgt[n - 3]]); if (bt > 0.2 && ba < 0.85 * bt) reasons.push(`de boost had aan het eind pas ${ba.toFixed(2)} van ${bt.toFixed(2)} bar target bereikt`); }
+    if (reasons.length) { res.partial = true; res.notes.unshift(`Dit is NIET het piekvermogen van de auto: ${reasons.join(' en ')}. De getallen gelden alleen voor het gelogde stuk. Log een volledige pull (bijv. 3e versnelling van ±2.500 tot 6.500+ rpm) om het echte maximum te zien.`); }
+  }
   // --- weather correction (DIN 70020 / SAE J1349) ---
   const std = (ST && ST.settings && ST.settings.powerStd) || 'din';
   if (std !== 'none' && res.methods.length) {
@@ -1060,16 +1110,11 @@ function estimatePower(L, pull, prof) {
       if (std === 'sae') cf = 1.18 * (990 / pHpa) * Math.sqrt((tC + 273.15) / 298) - 0.18;
       else cf = (1013 / pHpa) * Math.sqrt((tC + 273.15) / 293);
       res.cf = { std, cf, pHpa, tC, pSrc, tSrc, name: std === 'sae' ? 'SAE J1349' : 'DIN 70020' };
-      res.methods.forEach(m => { m.peakHpC = m.peakHp * cf; m.peakWhpC = m.peakWhp * cf; m.peakNmC = m.peakNm * cf; m.pts.forEach(pt => { pt.hpC = pt.hp * cf; pt.whpC = pt.whp * cf; pt.nmC = pt.nm * cf; }); });
+      res.methods.forEach(mm => { mm.peakHpC = mm.peakHp * cf; mm.peakWhpC = mm.peakWhp * cf; mm.peakNmC = mm.peakNm * cf; mm.pts.forEach(pt => { pt.hpC = pt.hp * cf; pt.whpC = pt.whp * cf; pt.nmC = pt.nm * cf; }); });
     } else res.notes.push('Weercorrectie niet mogelijk: ' + (!isNum(pBar) ? 'omgevingsdruk ontbreekt in de log' : 'geen temperatuur beschikbaar') + '.');
   }
   res.ok = res.methods.length > 0;
   if (!res.ok) res.reason = 'Onvoldoende gegevens voor een betrouwbare vermogensschatting.';
-  // cross-check
-  if (res.methods.length === 2) {
-    const a = res.methods[0].peakWhp, b = res.methods[1].peakWhp; const dv = Math.abs(a - b) / ((a + b) / 2);
-    res.agree = dv; if (dv > 0.2) res.notes.push(`De twee methoden verschillen ${(dv * 100).toFixed(0)}% — behandel beide met extra voorzichtigheid.`);
-  }
   return res;
 }
 
@@ -1801,7 +1846,10 @@ RENDER.power = async el => {
   const L = ST.activeId ? await getLog(ST.activeId) : null;
   if (!L) { el.innerHTML = '<h2>Power Estimation</h2>' + noLogCard(); bindCommon(el); return; }
   const pull = curPull(L), pw = powerOf(L, pull), prof = profileOf(L.rec), dy = L.rec.dyno || {};
-  let h = `<h2>Power Estimation</h2><div class="card"><div class="row"><div style="flex:1;min-width:0"><b>${esc(L.rec.version)}</b> <span class="mut small">${esc(L.rec.name)}</span></div></div><div style="margin-top:8px">${pullSelect(L, 'pPull')}</div></div>`;
+  let h = `<h2>Power Estimation</h2><div class="card"><div class="row"><div style="flex:1;min-width:0"><b>${esc(L.rec.version)}</b> <span class="mut small">${esc(L.rec.name)}</span></div></div><div style="margin-top:8px">${pullSelect(L, 'pPull')}</div>
+    ${pull ? `<div class="row small" style="margin-top:8px;gap:8px"><span class="mut">Versnelling van deze pull:</span>${isNum(pull.gear) ? `<b>${pull.gear}e</b> <span class="mut">(${pull.gearEst ? 'geschat uit snelheid' : 'uit de log'})</span>` : `<select id="pGear" class="mapsel" style="width:auto"><option value="">onbekend — kies</option>${gearRatiosOf(prof).map((r, i) => `<option value="${i + 1}" ${+L.rec.manualGear === i + 1 ? 'selected' : ''}>${i + 1}e (${r})</option>`).join('')}</select>`}</div>` : ''}</div>`;
+  if (pw.ok && pw.partial) h += `<div class="notice warn"><b>Let op: dit is niet je piekvermogen.</b><br><span class="small">${esc(pw.notes[0].replace(/^Dit is NIET het piekvermogen van de auto:\s*/, '').replace(/^./, c => c.toUpperCase()))}</span></div>`;
+  if (pw.ok && pw.methods[0].id === 'ecu' && !pw.methods.find(m => m.id === 'vdyno')) h += `<div class="notice small">Alleen het ECU-koppel is beschikbaar. ${isNum(pull && pull.gear) || +L.rec.manualGear ? '' : 'Kies hierboven de versnelling van de pull: dan berekent de app het vermogen ook uit de echte acceleratie (virtuele dyno), wat bij getunede auto’s meestal veel betrouwbaarder is.'}</div>`;
   if (!pw.ok) {
     h += `<div class="notice bad"><b>Onvoldoende gegevens voor een betrouwbare vermogensschatting.</b>${pw.notes.length ? '<ul class="small" style="margin:6px 0 0;padding-left:18px">' + pw.notes.map(n => `<li>${esc(n)}</li>`).join('') + '</ul>' : ''}<p class="small" style="margin:6px 0 0">Vereist: ECU calculated torque + RPM, óf voertuigsnelheid + tijd (≥ 4 Hz) tijdens een vollast-pull in één versnelling. Er wordt nooit vermogen afgeleid uit alleen boost of luchtmassa.</p></div>`;
   } else {
@@ -1820,15 +1868,12 @@ RENDER.power = async el => {
       <dl class="kv" style="margin-top:10px"><dt>Luchtdruk</dt><dd>${pw.cf.pHpa.toFixed(0)} hPa (${esc(pw.cf.pSrc)})</dd><dt>Temperatuur</dt><dd>${pw.cf.tC.toFixed(1)} °C (${esc(pw.cf.tSrc)})</dd><dt>Formule</dt><dd>${pw.cf.std === 'sae' ? 'CF = 1,18 × (990 / p) × √((T + 273) / 298) − 0,18' : 'CF = (1013 / p) × √((T + 273) / 293)'}</dd></dl>
       <div class="notice small" style="margin:10px 0 0">Rekent het vermogen om naar standaardcondities, zodat pulls op verschillende dagen eerlijker te vergelijken zijn. Deze normen zijn bedoeld voor motoren zonder turbo; een turbomotor compenseert deels zelf voor luchtdruk en temperatuur, dus de correctie kan bij jouw auto te groot zijn. Luchtvochtigheid wordt niet meegenomen. Wijzig de norm onder Settings.</div></div>`;
     h += `<div class="card"><div class="chead"><h4>Vermogens- en koppelcurve</h4><button class="btn sm" id="pReset">Reset zoom</button></div><div class="chartbox"><canvas id="cv-power"></canvas></div><div class="legend-note">Gearceerde band = onzekerheidsmarge van de primaire methode.</div></div>`;
-    pw.methods.forEach(m => h += `<div class="card"><h3>${m.id === 'ecu' ? 'Berekend vermogen uit toerental en ECU-koppel' : 'Schatting uit voertuigacceleratie'}</h3>
-      <dl class="kv"><dt>Type</dt><dd>${m.id === 'ecu' ? 'Berekend (ECU-model, geen meting)' : 'Geschat (fysisch model)'}</dd><dt>Piek motor</dt><dd>${fmtInt(m.peakHp)} pk @ ${fmtInt(m.peakHpRpm)} rpm</dd><dt>Piek wiel</dt><dd>${fmtInt(m.peakWhp)} whp</dd><dt>Piek koppel</dt><dd>${fmtInt(m.peakNm)} Nm @ ${fmtInt(m.peakNmRpm)} rpm</dd><dt>Onzekerheid</dt><dd>± ${(m.unc * 100).toFixed(0)}%</dd></dl>
+    pw.methods.forEach(m => h += `<div class="card"><h3>${m.id === 'ecu' ? 'ECU-koppel (wat de DME rapporteert)' : 'Virtuele dyno (uit de acceleratie)'}${m === pw.methods[0] ? ' — primair' : ' — ter vergelijking'}</h3>
+      <dl class="kv"><dt>Type</dt><dd>${m.id === 'ecu' ? 'Rekenmodel van de DME, geen meting' : 'Natuurkundig berekend uit gemeten toerental en tijd'}</dd><dt>Piek motor</dt><dd>${fmtInt(m.peakHp)} pk @ ${fmtInt(m.peakHpRpm)} rpm</dd><dt>Piek wiel</dt><dd>${fmtInt(m.peakWhp)} whp</dd><dt>Piek koppel</dt><dd>${fmtInt(m.peakNm)} Nm @ ${fmtInt(m.peakNmRpm)} rpm</dd><dt>Onzekerheid</dt><dd>± ${(m.unc * 100).toFixed(0)}%</dd></dl>
       <p class="small" style="margin:10px 0 4px"><b>Berekeningsmethode:</b> ${esc(m.desc)}</p><div class="notice warn small" style="margin:6px 0 0">${esc(m.warn)}</div></div>`);
-    if (pw.notes.length) h += `<div class="notice small">${pw.notes.map(esc).join('<br>')}</div>`;
+    { const nn = pw.partial ? pw.notes.slice(1) : pw.notes; if (nn.length) h += `<div class="notice small">${nn.map(esc).join('<br><br>')}</div>`; }
   }
-  if (has(L.data, 'torque')) {
-    const st = pullStats(L, pull);
-    h += `<div class="card"><h3>ECU calculated torque (gelogde parameter)</h3><p class="small mut" style="margin-top:0">Dit is het koppel zoals de DME het berekent/modelleert — geen gemeten waarde.</p><dl class="kv"><dt>Maximum</dt><dd>${fmtInt(st.torque.max)} Nm</dd><dt>Gemiddeld (pull)</dt><dd>${fmtInt(st.torque.avg)} Nm</dd><dt>Bron</dt><dd>${esc(L.conv.torque.name)}</dd></dl></div>`;
-  }
+
   h += `<div class="card"><h3>Rollenbankvermogen (gemeten)</h3><p class="small mut" style="margin-top:0">Voer hier een echte rollenbankmeting in. Deze waarden worden apart weergegeven en nooit verward met schattingen.</p>
     <div class="fg"><label class="f"><span>Motorvermogen (pk)</span><input type="number" id="dyHp" value="${esc(dy.hp || '')}"></label><label class="f"><span>Wielvermogen (whp)</span><input type="number" id="dyWhp" value="${esc(dy.whp || '')}"></label>
     <label class="f"><span>Koppel (Nm)</span><input type="number" id="dyNm" value="${esc(dy.nm || '')}"></label><label class="f"><span>Datum meting</span><input type="date" id="dyDate" value="${esc(dy.date || '')}"></label></div>
@@ -1840,6 +1885,7 @@ RENDER.power = async el => {
   h += `<div class="notice small">Aannames voor de berekening (instelbaar onder Settings → Voertuigprofiel): massa ${prof.mass} kg, Cd ${prof.cd}, frontaal oppervlak ${prof.frontal} m², rolweerstand ${prof.crr}, aandrijflijnverlies ${prof.drivetrainLoss}%, eindoverbrenging ${prof.finalDrive}.</div>`;
   el.innerHTML = h;
   bindPullSelect(el, L, 'pPull');
+  const pg = $('#pGear', el); if (pg) pg.onchange = async () => { L.rec.manualGear = pg.value ? +pg.value : ''; await saveRec(L.rec); L._p = {}; refresh(); };
   const db_ = $('#dynoBtn', el); if (db_) db_.onclick = () => dynoSheet(L);
   $('#dySave', el).onclick = async () => { L.rec.dyno = { hp: $('#dyHp', el).value, whp: $('#dyWhp', el).value, nm: $('#dyNm', el).value, date: $('#dyDate', el).value, note: $('#dyNote', el).value }; await saveRec(L.rec); toast('Rollenbankmeting opgeslagen'); refresh(); };
   if (pw.ok) {
@@ -1854,9 +1900,9 @@ function powerChartCfg(pw, dy, light) {
   ds.push({ label: 'onzekerheid', data: m0.pts.map(p => ({ x: p.rpm, y: p.hp * (1 - m0.unc) })), borderWidth: 0, pointRadius: 0, backgroundColor: 'rgba(227,18,27,.16)', fill: '-1', yAxisID: 'y', _fmt: v => v.toFixed(0) + ' pk' });
   pw.methods.forEach((m, i) => {
     const c = i === 0 ? '#e3121b' : '#38bdf8';
-    ds.push({ label: `pk motor (${m.id === 'ecu' ? 'ECU-koppel' : 'acceleratie'})`, data: P_(m, 'hp'), borderColor: c, backgroundColor: c, borderWidth: 2.2, pointRadius: 0, yAxisID: 'y', _fmt: v => v.toFixed(0) + ' pk' });
-    ds.push({ label: `whp (${m.id === 'ecu' ? 'ECU-koppel' : 'acceleratie'})`, data: P_(m, 'whp'), borderColor: c, backgroundColor: c, borderWidth: 1.4, borderDash: [5, 4], pointRadius: 0, yAxisID: 'y', _fmt: v => v.toFixed(0) + ' whp' });
-    ds.push({ label: `Nm (${m.id === 'ecu' ? 'ECU-koppel' : 'acceleratie'})`, data: P_(m, 'nm'), borderColor: i === 0 ? '#f59e0b' : '#a78bfa', backgroundColor: i === 0 ? '#f59e0b' : '#a78bfa', borderWidth: 1.8, pointRadius: 0, yAxisID: 'y2', _fmt: v => v.toFixed(0) + ' Nm' });
+    ds.push({ label: `pk motor (${m.id === 'ecu' ? 'ECU-koppel' : 'virtuele dyno'})`, data: P_(m, 'hp'), borderColor: c, backgroundColor: c, borderWidth: 2.2, pointRadius: 0, yAxisID: 'y', _fmt: v => v.toFixed(0) + ' pk' });
+    if (m.id !== 'ecu') ds.push({ label: `whp (${m.id === 'ecu' ? 'ECU-koppel' : 'virtuele dyno'})`, data: P_(m, 'whp'), borderColor: c, backgroundColor: c, borderWidth: 1.4, borderDash: [5, 4], pointRadius: 0, yAxisID: 'y', _fmt: v => v.toFixed(0) + ' whp' });
+    ds.push({ label: `Nm (${m.id === 'ecu' ? 'ECU-koppel' : 'virtuele dyno'})`, data: P_(m, 'nm'), borderColor: i === 0 ? '#f59e0b' : '#a78bfa', backgroundColor: i === 0 ? '#f59e0b' : '#a78bfa', borderWidth: 1.8, pointRadius: 0, yAxisID: 'y2', _fmt: v => v.toFixed(0) + ' Nm' });
   });
   if (pw.cf) ds.push({ label: `pk gecorrigeerd (${pw.cf.name})`, data: m0.pts.map(p => ({ x: p.rpm, y: p.hpC })), borderColor: '#22c55e', backgroundColor: '#22c55e', borderWidth: 1.8, borderDash: [3, 3], pointRadius: 0, yAxisID: 'y', _fmt: v => v.toFixed(0) + ' pk (gecorr.)' });
   const o = chartOpts({ y: 'Vermogen [pk / whp]', y2: 'Koppel [Nm]', light });
@@ -2074,7 +2120,7 @@ RENDER.progress = async el => {
       <div class="kpi"><span>Ontsteking</span><b style="font-size:15px">${fmt(v.ign, 1)}°</b><i>slechtste corr. ${fmt(v.corr, 2)}°</i></div>
       <div class="kpi"><span>Fuel rail pressure min.</span><b style="font-size:15px">${fmtInt(v.hpfp)} bar</b><i>LPFP ${fmt(v.lpfp, 2)} bar</i></div>
       <div class="kpi"><span>IAT max</span><b style="font-size:15px">${fmt(v.iat, 0)} °C</b><i>omgeving ${isNum(v.amb) ? fmt(v.amb, 0) + ' °C' : 'onbekend'}</i></div>
-      <div class="kpi"><span>Vermogen (schatting)</span><b style="font-size:15px">${isNum(v.hp) ? '≈ ' + fmtInt(v.hp) + ' pk' : '—'}</b><i>${isNum(v.hp) ? `± ${(v.pw.methods[0].unc * 100).toFixed(0)}% · ${v.pwm === 'ecu' ? 'ECU-koppel' : 'acceleratie'}` : 'niet betrouwbaar'}</i></div></div>
+      <div class="kpi"><span>Vermogen (schatting)</span><b style="font-size:15px">${isNum(v.hp) ? '≈ ' + fmtInt(v.hp) + ' pk' : '—'}</b><i>${isNum(v.hp) ? `± ${(v.pw.methods[0].unc * 100).toFixed(0)}% · ${v.pwm === 'ecu' ? 'ECU-koppel' : 'virtuele dyno'}` : 'niet betrouwbaar'}</i></div></div>
       <details class="acc" style="margin-top:8px"><summary class="small">Hardwareconfiguratie</summary><pre class="small mut" style="white-space:pre-wrap;margin:6px 0 0;font-family:inherit">${esc(r.hardware || '—')}</pre></details>
       ${r.notes ? `<p class="small mut" style="margin:6px 0 0">${esc(r.notes)}</p>` : ''}</div></div>`;
   });
@@ -2226,7 +2272,7 @@ RENDER.settings = async el => {
   <div class="row" style="margin:10px 0"><button class="btn sm" id="pNew">Nieuw profiel</button><button class="btn sm" id="pDup">Dupliceren</button><button class="btn sm dang" id="pDel" ${ST.profiles.length < 2 ? 'disabled' : ''}>Verwijderen</button></div>
   <div class="fg c3">${inp('name', 'Profielnaam', p.name)}${pickHTML('model', 'Auto', p.model)}${pickHTML('engine', 'Motor', p.engine)}${pickHTML('turbo', 'Turbo', p.turbo)}${pickHTML('drive', 'Aandrijving', p.drive || 'Achterwielaandrijving')}${pickHTML('transmission', 'Transmissie', p.transmission)}${pickHTML('tcu', 'Transmissie-flash (xHP)', p.tcu || 'Geen (standaard)')}${pickHTML('fuel', 'Brandstof', p.fuel)}${pickHTML('software', 'Software', p.software)}${pickHTML('map', 'Huidige map', p.map)}<label class="f"><span>Hogedrukpomp (HPFP)</span><select data-pf="hpfpType">${Object.entries(HPFP_TYPES).map(([k, v]) => `<option value="${k}" ${(p.hpfpType || 'gen1') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
   ${modsHTML(p)}
-  <details class="acc"><summary>Aannames voor vermogensschatting</summary><div class="fg c3" style="margin-top:10px">${inp('mass', 'Massa incl. bestuurder (kg)', p.mass, 'number', 1)}${inp('cd', 'Cd', p.cd, 'number', 0.01)}${inp('frontal', 'Frontaal opp. (m²)', p.frontal, 'number', 0.01)}${inp('crr', 'Rolweerstand Crr', p.crr, 'number', 0.001)}${inp('rho', 'Luchtdichtheid (kg/m³)', p.rho, 'number', 0.01)}${inp('drivetrainLoss', 'Aandrijflijnverlies (%)', p.drivetrainLoss, 'number', 0.5)}${inp('finalDrive', 'Eindoverbrenging', p.finalDrive, 'number', 0.01)}${inp('injLimit', 'Injector duty limiet (%)', p.injLimit || 92, 'number', 1)}${inp('hpfpDisp', 'HPFP-slagvolume (cc/omw, leeg = op type)', parseFloat(p.hpfpDisp) > 0 ? p.hpfpDisp : '', 'number', 0.001)}${inp('hpfpEff', 'HPFP-pompefficiëntie (%)', parseFloat(p.hpfpEff) > 0 ? p.hpfpEff : 85, 'number', 1)}${inp('tireCirc', 'Bandomtrek (m)', p.tireCirc, 'number', 0.01)}${inp('gearRatios', 'Versnellingsverhoudingen', p.gearRatios)}</div><p class="small mut">Standaardwaarden zijn indicatief voor een F30 340i met ZF 8HP — controleer ze voor jouw auto.</p></details>
+  <details class="acc"><summary>Aannames voor vermogensschatting</summary><p class="small mut" style="margin:8px 0 0">Het gewicht is de belangrijkste invoer (±50 kg ≈ ±3% vermogen). Neem de <b>massa rijklaar</b> van je kentekencard of uit de RDW-kentekencheck (inclusief bestuurder en 90% tank) en tel extra inzittenden of bagage op. Standaardwaarden: BMW 340i automaat — eindoverbrenging 2,81, versnellingen volgens BMW-specificatie.</p><div class="fg c3" style="margin-top:10px">${inp('mass', 'Massa rijklaar incl. bestuurder (kg)', p.mass, 'number', 1)}${inp('cd', 'Cd', p.cd, 'number', 0.01)}${inp('frontal', 'Frontaal opp. (m²)', p.frontal, 'number', 0.01)}${inp('crr', 'Rolweerstand Crr', p.crr, 'number', 0.001)}${inp('rho', 'Luchtdichtheid (kg/m³)', p.rho, 'number', 0.01)}${inp('drivetrainLoss', 'Aandrijflijnverlies (%)', p.drivetrainLoss, 'number', 0.5)}${inp('finalDrive', 'Eindoverbrenging', p.finalDrive, 'number', 0.01)}${inp('injLimit', 'Injector duty limiet (%)', p.injLimit || 92, 'number', 1)}${inp('hpfpDisp', 'HPFP-slagvolume (cc/omw, leeg = op type)', parseFloat(p.hpfpDisp) > 0 ? p.hpfpDisp : '', 'number', 0.001)}${inp('hpfpEff', 'HPFP-pompefficiëntie (%)', parseFloat(p.hpfpEff) > 0 ? p.hpfpEff : 85, 'number', 1)}${pickHTML('tireSize', 'Bandenmaat aangedreven as', p.tireSize || '255/40 R18')}<label class="f"><span>Bandomtrek (m, leeg = uit bandenmaat)</span><input type="number" step="0.001" data-pf="tireCirc" value="${esc(parseFloat(p.tireCirc) > 1.4 ? p.tireCirc : '')}" placeholder="${tyreCircOf(p).c.toFixed(3)}"></label>${inp('gearRatios', 'Versnellingsverhoudingen', p.gearRatios)}</div><p class="small mut">Standaardwaarden zijn indicatief voor een F30 340i met ZF 8HP — controleer ze voor jouw auto.</p></details>
   <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn pri" id="pSave">Profiel opslaan</button></div></div>
   <div class="card"><h3>Analyse & weergave</h3><div class="fg c3">
    <label class="f"><span>Boost-eenheid grafieken</span><select data-s="boostUnit"><option value="bar" ${S.boostUnit === 'bar' ? 'selected' : ''}>bar</option><option value="psi" ${S.boostUnit === 'psi' ? 'selected' : ''}>psi</option></select></label>
@@ -2303,6 +2349,14 @@ async function initData() {
   const s = await DB.get('settings', 'app'); if (s && s.value) { ST.settings = Object.assign(ST.settings, s.value); ST.settings.th = Object.assign({}, DEFAULT_SETTINGS.th, s.value.th || {}); }
   ST.profiles = await DB.all('profiles');
   if (!ST.profiles.length) { await DB.put('profiles', DEFAULT_PROFILE); ST.profiles = [structuredClone(DEFAULT_PROFILE)]; }
+  for (const p of ST.profiles) if (!(p.physVer >= 2)) {
+    // v2: researched defaults (340iA ≈ 1640 kg rijklaar, 255/40 R18 rear, Crr 0.012); only replace values that were still the old app defaults
+    if (+p.mass === 1720) p.mass = 1640;
+    if (+p.tireCirc === 2.03) p.tireCirc = '';
+    if (!p.tireSize) p.tireSize = '255/40 R18';
+    if (+p.crr === 0.013) p.crr = 0.012;
+    p.physVer = 2; await DB.put('profiles', p);
+  }
   const ap = await DB.get('settings', 'activeProfile'); ST.activeProfileId = ap && ST.profiles.find(p => p.id === ap.value) ? ap.value : ST.profiles[0].id;
   ST.logs = (await DB.all('logs')).sort((a, b) => a.order - b.order);
   const al = await DB.get('settings', 'activeLog'); ST.activeId = al && recById(al.value) ? al.value : (ST.logs.length ? ST.logs[ST.logs.length - 1].id : null);
@@ -2390,7 +2444,7 @@ async function computeRecords() {
       if (st.torque) put('torque', st.torque.max, L, 'ECU-koppel (berekend)');
     });
     const pw = powerOf(L, curPull(L));
-    if (pw.ok) { const m = pw.methods[0]; put('hp', isNum(m.peakHpC) ? m.peakHpC : m.peakHp, L, `${m.id === 'ecu' ? 'ECU-koppel' : 'acceleratie'}${pw.cf ? ', ' + pw.cf.name : ''} · ±${(m.unc * 100).toFixed(0)}%`); }
+    if (pw.ok) { const m = pw.methods[0]; put('hp', isNum(m.peakHpC) ? m.peakHpC : m.peakHp, L, `${m.id === 'ecu' ? 'ECU-koppel' : 'virtuele dyno'}${pw.cf ? ', ' + pw.cf.name : ''} · ±${(m.unc * 100).toFixed(0)}%`); }
     accelTimes(L).forEach(a => put('acc_' + a.from + '_' + a.to, a.dt, L, '', true));
   }
   return R;
@@ -2450,7 +2504,7 @@ async function dynoSheet(L) {
   const im = new Image(); await new Promise(r => { im.onload = r; im.src = chartURL; });
   x.drawImage(im, 50, 310, 1500, 640);
   x.fillStyle = '#6f6f7a'; x.font = '500 18px -apple-system,Helvetica,Arial,sans-serif';
-  const foot = `Geschat uit ${m0.id === 'ecu' ? 'ECU calculated torque × RPM' : 'voertuigacceleratie'}${corr ? ` · ${pw.cf.name}: ${pw.cf.pHpa.toFixed(0)} hPa, ${pw.cf.tC.toFixed(0)} °C` : ''} · geen rollenbankmeting · B58 MHD Log Analyzer`;
+  const foot = `Geschat uit ${m0.id === 'ecu' ? 'ECU-koppel × RPM' : 'virtuele dyno (acceleratie uit toerentalverloop)'}${corr ? ` · ${pw.cf.name}: ${pw.cf.pHpa.toFixed(0)} hPa, ${pw.cf.tC.toFixed(0)} °C` : ''} · geen rollenbankmeting · B58 MHD Log Analyzer`;
   x.fillText(foot, 80, 980);
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
   const url = URL.createObjectURL(blob);
@@ -2782,6 +2836,7 @@ const PROF_OPTS = {
   tcu: ['Geen (standaard)', 'xHP Stage 1', 'xHP Stage 2', 'xHP Stage 3', 'Andere TCU-flash'],
   fuel: ['Euro 98 (E5)', 'Euro 95 (E10)', 'Shell V-Power / 100 octaan', 'E85-mix', 'Racebrandstof'],
   software: ['MHD Custom Tune', 'MHD Stage 1 (OTS)', 'MHD Stage 2 (OTS)', 'Bootmod3', 'JB4 (piggyback)', 'Stock software'],
+  tireSize: ['255/40 R18', '225/45 R18', '225/50 R17', '255/35 R19', '225/40 R19', '265/35 R18', '275/35 R18', '255/30 R20'],
   map: ['Stock / Original', 'Base Map van tuner', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Final Tune']
 };
 const MOD_CHIPS = ['Open downpipe', 'Downpipe met kat', 'High-flow turbo inlet', 'Upgraded charge pipe', 'Upgraded intercooler', 'Ross Racing PCV Vented Kit', 'Ross Racing high-side hose', 'Upgraded intake hose', 'Open luchtfilter / intake', 'Cat-back uitlaat', 'LPFP upgrade', 'Port injection', 'Flex-fuel kit', 'Bougies 1 stap kouder'];
