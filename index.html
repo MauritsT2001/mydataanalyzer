@@ -249,6 +249,13 @@ function toast(msg, err) {
   clearTimeout(toast._t); toast._t = setTimeout(() => t.className = 'toast', err ? 5200 : 2600);
 }
 function stoich() { return (typeof ST !== 'undefined' && ST.settings && ST.settings.stoichAFR) || 14.7; }
+// fuel blend: ethanol % (volume) → stoichiometric AFR (linear in mass fraction: gasoline 14.7, ethanol 9.0) and density (kg/L)
+function fuelOf(prof) {
+  let e = parseFloat(prof && prof.ethanol);
+  if (!isNum(e)) { const m = String((prof && prof.fuel) || '').match(/\bE\s?(\d{1,3})\b/i); e = m ? +m[1] : 5; }
+  e = Math.max(0, Math.min(100, e)); const v = e / 100, w = v * 0.789 / (v * 0.789 + (1 - v) * 0.745);
+  return { eth: e, afr: w * 9.0 + (1 - w) * 14.7, rho: v * 0.789 + (1 - v) * 0.745 };
+}
 function lamStr(l) { return isNum(l) ? `${(l * stoich()).toFixed(2)} AFR (λ ${l.toFixed(3)})` : '—'; }
 function boostStr(bar) { return isNum(bar) ? `${bar.toFixed(2)} bar / ${(bar * PSI_PER_BAR).toFixed(1)} psi` : '—'; }
 
@@ -293,19 +300,19 @@ const DEFAULT_PROFILE = {
   fuel: 'Euro 98', software: 'MHD Custom Tune', map: 'Base Map van tuner',
   transmission: 'ZF 8HP automaat', drive: 'Achterwielaandrijving', tcu: 'Geen (standaard)', hpfpType: 'gen1', injLimit: 92,
   // physics assumptions (editable) for power estimation
-  mass: 1640, cd: 0.29, frontal: 2.2, crr: 0.012, rho: 1.20, drivetrainLoss: 15, tireSize: '255/40 R18', physVer: 3,
+  mass: 1640, cd: 0.29, frontal: 2.2, crr: 0.010, drivetrainLoss: 15, tireSize: '255/40 R18', physVer: 4,
   finalDrive: 2.81, gearRatios: '5.000, 3.200, 2.143, 1.720, 1.314, 1.000, 0.822, 0.640', tireCirc: ''
 };
 const VERSION_PRESETS = ['Stock / Original', 'Base Map', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Final Tune'];
 const DEFAULT_SETTINGS = {
-  boostUnit: 'bar', lambdaUnit: 'afr', powerStd: 'din', matchGear: true, stoichAFR: 14.7, wotPedal: 90, minPullSec: 1.5, minPullRpmSpan: 1200,
+  setVer: 2, boostUnit: 'bar', lambdaUnit: 'afr', powerStd: 'din', matchGear: true, stoichAFR: 14.7, wotPedal: 90, minPullSec: 1.5, minPullRpmSpan: 1200,
   boostMode: 'auto', corrSign: 'auto', compareStep: 100,
   th: {
     boostUnderO: 0.15, boostUnderR: 0.30, boostOverO: 0.15, boostOverR: 0.30, boostMinRpm: 3000, boostMinSamples: 3,
     wgdcO: 90, wgdcR: 98,
-    corrO: -1.5, corrR: -3.0, spreadO: 3.0, spreadR: 5.0,
+    corrN: -1.5, corrO: -3.0, corrR: -5.0, corrSimR: 4, spreadO: 3.0, spreadR: 5.0,
     lamLeanO: 0.04, lamLeanR: 0.08, lamRichO: 0.08, lamWotMax: 0.92,
-    hpfpDropO: 10, hpfpDropR: 20, hpfpMinO: 150, hpfpMinR: 110,
+    hpfpDropO: 8, hpfpDropR: 15, hpfpMinO: 150, hpfpMinR: 110,
     lpfpMinO: 4.0, lpfpMinR: 3.0,
     iatO: 50, iatR: 60, iatRiseO: 10, egtO: 950, egtR: 1000, spoolRate: 0.05,
     thrO: 85, thrR: 60,
@@ -316,7 +323,7 @@ const DEFAULT_SETTINGS = {
 const TH_META = [
   ['Boost', [['boostUnderO', 'Undershoot oranje', 'bar'], ['boostUnderR', 'Undershoot rood', 'bar'], ['boostOverO', 'Overshoot oranje', 'bar'], ['boostOverR', 'Overshoot rood', 'bar'], ['boostMinRpm', 'Beoordelen vanaf', 'rpm'], ['boostMinSamples', 'Min. aaneengesloten samples', '#'], ['spoolRate', 'Spool: boost stijgt nog met ≥', 'bar/s']]],
   ['WGDC', [['wgdcO', 'Hoge WGDC oranje', '%'], ['wgdcR', 'Hoge WGDC rood', '%']]],
-  ['Ontsteking', [['corrO', 'Timing correction oranje', '° (≤)'], ['corrR', 'Timing correction rood', '° (≤)'], ['spreadO', 'Spreiding cilinders oranje', '°'], ['spreadR', 'Spreiding cilinders rood', '°']]],
+  ['Ontsteking', [['corrN', 'Correctie meetellen in patronen vanaf', '° (≤)'], ['corrO', 'Timing correction oranje', '° (≤)'], ['corrR', 'Timing correction rood', '° (≤)'], ['corrSimR', 'Rood als zoveel cilinders tegelijk ≤ oranje-grens', '#'], ['spreadO', 'Spreiding cilinders oranje', '°'], ['spreadR', 'Spreiding cilinders rood', '°']]],
   ['Lambda', [['lamLeanO', 'Armer dan target oranje', 'λ'], ['lamLeanR', 'Armer dan target rood', 'λ'], ['lamRichO', 'Rijker dan target oranje', 'λ'], ['lamWotMax', 'Max λ vollast (zonder target)', 'λ']]],
   ['Brandstofdruk', [['hpfpDropO', 'HPFP onder target oranje', '%'], ['hpfpDropR', 'HPFP onder target rood', '%'], ['hpfpMinO', 'HPFP minimum oranje (zonder target)', 'bar'], ['hpfpMinR', 'HPFP minimum rood (zonder target)', 'bar'], ['lpfpMinO', 'LPFP minimum oranje', 'bar'], ['lpfpMinR', 'LPFP minimum rood', 'bar']]],
   ['Temperatuur', [['iatO', 'IAT oranje', '°C'], ['iatR', 'IAT rood', '°C'], ['iatRiseO', 'IAT-stijging tijdens pull', '°C'], ['egtO', 'EGT (berekend) oranje', '°C'], ['egtR', 'EGT (berekend) rood', '°C']]],
@@ -345,7 +352,8 @@ const P = {
   lambda_act: { l: 'Lambda / AFR actual', c: 'Brandstof', u: 'λ', re: [/^lambda.*(bank ?1|b1|act|actual|ist)/, /^lambda\b(?!.*(target|req|tgt|soll|spec|bank ?2|b2|des))/, /^afr\b(?!.*(target|req|tgt|bank ?2|des))/, /^afr.*bank ?1/, /wideband/, /^o2.*(bank ?1|b1)/], ex: [/target|req|tgt|soll|spec|desired|bank ?2|b2|integrator|trim|adapt/] },
   lambda_act2: { l: 'Lambda / AFR bank 2', c: 'Brandstof', u: 'λ', re: [/^lambda.*(bank ?2|b2)/, /^afr.*(bank ?2|b2)/], ex: [/target|req|tgt|soll|spec|desired|trim|adapt/] },
   lambda_tgt: { l: 'Lambda / AFR target', c: 'Brandstof', u: 'λ', re: [/^lambda.*(target|req|tgt|soll|spec|setpoint|desired|command)/, /^afr.*(target|req|tgt|command|desired)/, /^(target|req|desired|commanded) (lambda|afr)/] },
-  hpfp_act: { l: 'Fuel rail pressure (HPFP)', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*high/, /^hpfp/, /^rail ?press/, /high ?press.*fuel/, /^fuel ?rail/, /hogedruk/], ex: [/target|req|tgt|soll|setpoint|desired/] },
+  hpfp_act: { l: 'Fuel rail pressure (HPFP)', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*high/, /^hpfp/, /^rail ?press/, /high ?press.*fuel/, /^fuel ?rail/, /hogedruk/], ex: [/target|req|tgt|soll|setpoint|desired|angle|winkel|msv|duration|volume|eff/] },
+  hpfp_angle: { l: 'HPFP-hoek (MSV)', c: 'Brandstof', u: '°', re: [/msv.*(angle|winkel|active)/, /hpfp.*(angle|winkel)/, /fuel ?pump.*angle/, /^hdp.*(angle|winkel)/, /pump ?angle/], ex: [/target|max|limit|duration/] },
   hpfp_tgt: { l: 'Fuel rail pressure target', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*high.*(target|req|tgt|soll|setpoint)/, /fuel ?press.*(target|req|tgt).*high/, /^hpfp.*(target|req|tgt)/, /rail ?press.*(target|req|tgt|setpoint)/] },
   lpfp_act: { l: 'Low pressure fuel (LPFP)', c: 'Brandstof', u: 'bar', re: [/fuel ?press.*low/, /^fuel ?low ?press/, /^lpfp/, /low ?press.*fuel/, /^(fuel )?pre-?supply ?press/, /^low ?fuel ?press/, /lagedruk/], ex: [/target|req|tgt|soll|setpoint|desired|specified/] },
   lpfp_tgt: { l: 'LPFP target', c: 'Brandstof', u: 'bar', re: [/^fuel ?low ?press.*(target|req|spec|setpoint)/, /^low ?fuel ?press.*(spec|target|req)/, /fuel ?press.*low.*(target|req|tgt|soll|setpoint)/, /fuel ?press.*(target|req|tgt).*low/, /^lpfp.*(target|req|tgt)/] },
@@ -872,14 +880,14 @@ function analyze(L, pull, S) {
     const bad = per.filter(p => p.v <= T.corrO);
     if (bad.length) {
       const worst = bad.reduce((a, b) => b.v < a.v ? b : a);
-      const sev = worst.v <= T.corrR || bad.length >= 3 ? 'red' : 'orange';
-      // simultaneous?
+      // simultaneous? (all cylinders at once points at fuel/tune; same cylinder in every log points at hardware)
       let simul = 0; for (let i = 0; i < n; i++) { let c = 0; ck.forEach(k => { if (s[k][i] <= T.corrO) c++; }); simul = Math.max(simul, c); }
+      const sev = worst.v <= T.corrR || simul >= (T.corrSimR || 4) ? 'red' : 'orange';
       add({ key: 'timing_corr', cat: 'Ontsteking', sev, title: `Timing corrections (${bad.map(b => 'cil. ' + b.cyl).join(', ')})`, rpm: atRpm(worst.i), measured: `${worst.v.toFixed(2)}° op cil. ${worst.cyl}`, target: '0°', extra: bad.map(b => `cil. ${b.cyl}: ${b.v.toFixed(2)}° @ ${atRpm(b.i)} rpm (${b.cnt}×)`).join(' · ') + ` · max. ${simul} cilinders tegelijk`,
-        explanation: (bad.length === 1 ? 'De terugregeling concentreert zich op één cilinder. Dat wijst eerder op een lokaal probleem (bougie, bobine, injector) dan op de tune als geheel. ' : 'Meerdere cilinders regelen ontsteking terug. Dat kan wijzen op te agressieve ontsteking voor de huidige brandstof/IAT, of brandstofkwaliteit. ') + (ck.length < 6 ? `Let op: slechts ${ck.length} van 6 cilinders gelogd.` : ''),
+        explanation: `Vuistregel van B58-tuners: losse correcties tot −3° op wisselende cilinders zijn normaal; meer dan −5°, of correcties op (bijna) alle cilinders tegelijk, zijn een reden om in te grijpen. Hier: slechtste ${worst.v.toFixed(1)}°, maximaal ${simul} cilinder(s) tegelijk. ` + (bad.length === 1 ? 'De terugregeling concentreert zich op één cilinder. Dat wijst eerder op een lokaal probleem (bougie, bobine, injector) dan op de tune als geheel. ' : 'Meerdere cilinders regelen ontsteking terug. Dat kan wijzen op te agressieve ontsteking voor de huidige brandstof/IAT, of brandstofkwaliteit. ') + (ck.length < 6 ? `Let op: slechts ${ck.length} van 6 cilinders gelogd.` : ''),
         causes: bad.length === 1 ? [`Bougie/bobine cil. ${worst.cyl}`, 'Injector of lokale menging', 'Koolaanslag'] : ['Ontstekingstabel te agressief voor Euro 98 / huidige IAT', 'Brandstofkwaliteit (tankvulling)', 'Hoge IAT / heat soak', 'Bougies (warmtegraad / elektrodeafstand)'],
         tuner: `Er zijn timing corrections tot ${worst.v.toFixed(1)}° (cil. ${worst.cyl}, ±${atRpm(worst.i)} rpm). Is dit binnen jouw verwachting voor deze map, of moet de ontsteking in dit gebied worden aangepast?` });
-    } else add({ key: 'timing_ok', cat: 'Ontsteking', sev: 'green', title: 'Geen noemenswaardige timing corrections', measured: `slechtste ${Math.min(...per.map(p => p.v)).toFixed(2)}°`, rpm: null, explanation: `Geen correcties ≤ ${T.corrO}° gemeten op ${ck.length} gelogde cilinder(s).` + (ck.length < 6 ? ` Let op: ${6 - ck.length} cilinder(s) niet gelogd.` : ''), causes: [], tuner: '' });
+    } else add({ key: 'timing_ok', cat: 'Ontsteking', sev: 'green', title: 'Geen noemenswaardige timing corrections', measured: `slechtste ${Math.min(...per.map(p => p.v)).toFixed(2)}°`, rpm: null, explanation: `Geen correcties ≤ ${T.corrO}° gemeten op ${ck.length} gelogde cilinder(s).` + (() => { const sm = per.filter(p => p.v <= T.corrN).length; return sm ? ` Wel kleine correcties (≤ ${T.corrN}°) op ${sm} cilinder(s) — losse kleine stappen zijn normaal.` : ''; })() + (ck.length < 6 ? ` Let op: ${6 - ck.length} cilinder(s) niet gelogd.` : ''), causes: [], tuner: '' });
     if (ck.length < 6) miss('corr_partial', 'Timing corrections overige cilinders', 'Ontsteking', CYL.filter(c => !ck.includes('cor_cyl' + c)).map(c => `cil. ${c}`));
   } else miss('timing_corr', 'Timing corrections', 'Ontsteking', ['Timing corrections per cilinder']);
 
@@ -889,7 +897,14 @@ function analyze(L, pull, S) {
     let wi = -1, ws = 0;
     for (let i = 0; i < n; i++) { if (rpm[i] < 2500) continue; let mn = Infinity, mx = -Infinity; spreadKeys.forEach(k => { const v = s[k][i]; if (isNum(v)) { mn = Math.min(mn, v); mx = Math.max(mx, v); } }); if (mx - mn > ws) { ws = mx - mn; wi = i; } }
     const basis = ik.length >= 2 ? 'ontstekingshoek per cilinder' : 'timing corrections per cilinder';
-    if (ws >= T.spreadO) {
+    // spread that is fully explained by per-cylinder knock retard is not a separate problem (avoid double-counting)
+    let explained = false;
+    if (ws >= T.spreadO && ik.length >= 2 && ck.length >= 2) {
+      const pairs = ik.map(k => [k, 'cor_cyl' + P[k].cyl]).filter(([, c]) => has(s, c)); let ws2 = 0;
+      if (pairs.length >= 2) { for (let i = 1; i < n; i++) { if (rpm[i] < 2500) continue; const b0 = pairs.map(([a, c]) => s[a][i] - s[c][i]).filter(isNum); if (b0.length < 2) continue; const med = percentile(b0, 0.5); let mn = Infinity, mx = -Infinity; pairs.forEach(([a, c]) => { /* the correction channel can lead the timing channel by one sample */ const o = [s[a][i] - s[c][i], s[a][i] - s[c][i - 1]].filter(isNum); if (!o.length) return; const v = o.reduce((x, y) => Math.abs(y - med) < Math.abs(x - med) ? y : x); mn = Math.min(mn, v); mx = Math.max(mx, v); }); if (mx - mn > ws2) ws2 = mx - mn; } explained = ws2 < T.spreadO; }
+    }
+    if (ws >= T.spreadO && explained) add({ key: 'ign_spread_knock', cat: 'Ontsteking', sev: 'green', title: 'Verschil in ontsteking komt van de klopregeling', rpm: atRpm(wi), measured: `spreiding ${ws.toFixed(1)}°`, explanation: 'Zonder de timing corrections is de ontsteking per cilinder gelijk. Het verschil tussen de cilinders is dus volledig de klopregeling — zie de melding over timing corrections.', causes: [], tuner: '' });
+    else if (ws >= T.spreadO) {
       add({ key: 'ign_spread', cat: 'Ontsteking', sev: ws >= T.spreadR ? 'red' : 'orange', title: 'Onregelmatige ontsteking tussen cilinders', rpm: atRpm(wi), measured: `spreiding ${ws.toFixed(1)}°`, extra: 'Op basis van ' + basis + ': ' + spreadKeys.map(k => `cil. ${P[k].cyl} ${s[k][wi].toFixed(1)}°`).join(', '),
         explanation: 'Het verschil in ontsteking tussen de cilinders is op één moment groot. Dit is meestal het gevolg van cilinderspecifieke klopregeling.',
         causes: ['Cilinderspecifiek probleem (bougie/bobine/injector)', 'Ongelijke cilindertemperaturen', 'Klopsensorgevoeligheid'], tuner: `De ontsteking tussen cilinders verschilt ${ws.toFixed(1)}° bij ±${atRpm(wi)} rpm. Zie je dit vaker in mijn logs, en is het reden om bougies/bobines te controleren?` });
@@ -943,6 +958,15 @@ function analyze(L, pull, S) {
       else add({ key: 'hpfp_ok', cat: 'Brandstof', sev: 'green', title: 'Fuel rail pressure boven minimumgrens', rpm: null, measured: `min. ${v.toFixed(0)} bar`, explanation: 'Geen target gelogd; beoordeeld tegen de ingestelde minimumgrens.', causes: [], tuner: '' });
     }
   } else miss('hpfp', 'HPFP-druk', 'Brandstof', ['HPFP pressure']);
+  if (has(s, 'hpfp_angle')) {
+    // Bosch HDP: the MSV (quantity control valve) delivery angle is the pump's demand; 126° = fully open (EcuTek, B58 Gen1+ injection monitoring)
+    let mi = -1, mv = -Infinity; for (let i = 0; i < n; i++) if (rpm[i] >= 2500 && s.hpfp_angle[i] > mv) { mv = s.hpfp_angle[i]; mi = i; }
+    if (mi >= 0) {
+      if (mv >= 124) add({ key: 'hpfp_angle_max', cat: 'Brandstof', sev: 'red', title: 'Hogedrukpomp staat op maximaal debiet', rpm: atRpm(mi), measured: mv.toFixed(0) + '°', target: 'max. 126°', explanation: 'De regelklep (MSV) van de HPFP staat (bijna) volledig open: de pomp kan niet méér brandstof leveren. De DME gaat dan de cilindervulling (load) begrenzen of de raildruk zakt in. Normaal piekt de hoek rond 100–110°.', causes: ['HPFP-capaciteit bereikt', 'Hoge brandstofvraag (veel luchtmassa, rijk mengsel of ethanol)', 'Lage voordruk van de LPFP'], tuner: `De HPFP-hoek bereikt ${mv.toFixed(0)}° bij ±${atRpm(mi)} rpm. Zit de pomp hier op zijn maximum en begrenst de DME daardoor?` });
+      else if (mv >= 116) add({ key: 'hpfp_angle_high', cat: 'Brandstof', sev: 'orange', title: 'Hogedrukpomp dicht bij maximum', rpm: atRpm(mi), measured: mv.toFixed(0) + '°', target: 'max. 126°', explanation: 'De HPFP-regelhoek nadert het maximum van 126°. Er is weinig reserve over voor meer vermogen of ethanol.', causes: ['HPFP-capaciteit bijna bereikt'], tuner: `De HPFP-hoek komt tot ${mv.toFixed(0)}°. Hoeveel reserve wil je houden?` });
+      else add({ key: 'hpfp_angle_ok', cat: 'Brandstof', sev: 'green', title: 'Hogedrukpomp heeft reserve', rpm: atRpm(mi), measured: `max. ${mv.toFixed(0)}°`, explanation: 'De regelhoek blijft onder ±116° (maximum 126°).', causes: [], tuner: '' });
+    }
+  }
   if (has(s, 'lpfp_act')) {
     let mi = 0; for (let i = 0; i < n; i++) if (s.lpfp_act[i] < s.lpfp_act[mi]) mi = i;
     const v = s.lpfp_act[mi];
@@ -1014,6 +1038,27 @@ function qFit(t, y, i, half) {
 // dynamic rolling circumference from a tyre size like "255/40 R18" (≈ 0.97·π·d, loaded tyre)
 function tyreCircFromSize(sz) { const m = String(sz || '').match(/(\d{3})\s*\/\s*(\d{2})\s*Z?R?\s*(\d{2})/i); if (!m) return NaN; const d = (+m[3] * 25.4 + 2 * +m[1] * +m[2] / 100) / 1000; return d * Math.PI * 0.97; }
 function tyreCircOf(prof) { const man = parseFloat(prof.tireCirc); if (man > 1.4 && man < 2.6) return { c: man, src: 'handmatig ingevuld' }; const c = tyreCircFromSize(prof.tireSize || '255/40 R18'); return { c: isNum(c) ? c : 2.017, src: `berekend uit ${prof.tireSize || '255/40 R18'}` }; }
+// ambient conditions for air density and weather correction: logged → manual → IAT (upper bound)
+function ambientOf(L, s) {
+  let pBar = NaN, pSrc = '', tC = NaN, tSrc = '';
+  if (has(s, 'amb_press')) { pBar = mean(s.amb_press); pSrc = 'omgevingsdruk uit log'; }
+  if (has(s, 'amb_temp')) { tC = mean(s.amb_temp); tSrc = 'omgevingstemperatuur uit log'; }
+  else if (isNum(parseFloat(L.rec && L.rec.ambientTemp))) { tC = parseFloat(L.rec.ambientTemp); tSrc = 'buitentemperatuur (handmatig ingevuld)'; }
+  else if (has(s, 'iat')) { tC = firstNum(s.iat); tSrc = 'IAT bij start pull — ligt meestal boven de buitentemperatuur; vul de buitentemperatuur in voor een nauwkeuriger resultaat'; }
+  return { pBar, pSrc, tC, tSrc, iatBased: !has(s, 'amb_temp') && !isNum(parseFloat(L.rec && L.rec.ambientTemp)) };
+}
+// air density (dry air, ideal gas): ρ = p / (R·T), R = 287.05 J/(kg·K)
+function airDensity(pBar, tC) { return (isNum(pBar) && pBar > 0.6 && isNum(tC)) ? pBar * 1e5 / (287.05 * (tC + 273.15)) : NaN; }
+// speed-dependent rolling resistance (Honda R&D tyre model: f = f0 + f1·(V/100) + f4·(V/100)^4, V in km/h)
+const CRR_F1 = 0.0016, CRR_F4 = 0.0003;
+function crrAt(f0, vMs) { const V = vMs * 3.6 / 100; return f0 + CRR_F1 * V + CRR_F4 * V * V * V * V; }
+// LOESS: tricube-weighted local linear fit of y over x (window ±w); robust against single noisy samples
+function loessAt(xs, ys, x0, w) {
+  let S0 = 0, S1 = 0, S2 = 0, T0 = 0, T1 = 0;
+  for (let j = 0; j < xs.length; j++) { const d = xs[j] - x0, u = Math.abs(d) / w; if (u >= 1 || !isNum(ys[j])) continue; const wt = Math.pow(1 - u * u * u, 3); S0 += wt; S1 += wt * d; S2 += wt * d * d; T0 += wt * ys[j]; T1 += wt * d * ys[j]; }
+  const det = S0 * S2 - S1 * S1; if (S0 <= 0) return NaN; if (Math.abs(det) < 1e-9) return T0 / S0;
+  return (S2 * T0 - S1 * T1) / det;
+}
 function gearRatiosOf(prof) { return String(prof.gearRatios || '').split(/[,;\s]+/).map(Number).filter(x => x > 0); }
 
 function estimatePower(L, pull, prof) {
@@ -1025,7 +1070,10 @@ function estimatePower(L, pull, prof) {
   const manualGear = parseInt(L.rec && L.rec.manualGear);
   const gear = isNum(pull.gear) ? pull.gear : (manualGear > 0 ? manualGear : NaN);
   res.gear = gear; res.gearSrc = isNum(pull.gear) ? (pull.gearEst ? 'geschat uit snelheid' : 'gelogd') : (manualGear > 0 ? 'handmatig gekozen' : null);
-  const m = +prof.mass, cda = (+prof.cd) * (+prof.frontal), crr = +prof.crr, rho = +prof.rho || 1.2;
+  const m = +prof.mass, cda = (+prof.cd) * (+prof.frontal), crr = isNum(+prof.crr) && +prof.crr > 0 ? +prof.crr : 0.010;
+  const amb = ambientOf(L, s); let rho = airDensity(amb.pBar, amb.tC), rhoSrc = 'berekend uit ' + (amb.pSrc || '') + ' en ' + (amb.tSrc || '').split(' — ')[0];
+  if (!isNum(rho)) { rho = 1.20; rhoSrc = 'standaardwaarde (omgevingsdruk/-temperatuur niet beschikbaar)'; }
+  res.rho = rho; res.rhoSrc = rhoSrc; res.amb = amb;
   const tyre = tyreCircOf(prof);
 
   /* ---- Method 1: virtual dyno from the rpm rise (vehicle acceleration) ---- */
@@ -1043,7 +1091,7 @@ function estimatePower(L, pull, prof) {
       const ratio = new Float64Array(n).fill(NaN); let cnt = 0;
       for (let i = 0; i < n; i++) if (s.speed[i] > 20 && vR[i] > 5) { ratio[i] = s.speed[i] / 3.6 / vR[i]; cnt++; }
       if (cnt >= n * 0.6) {
-        const halfR = Math.max(3, Math.round(1.2 * sr / 2)); const k = new Float64Array(n);
+        const halfR = Math.max(4, Math.round(3.0 * sr / 2)); const k = new Float64Array(n); /* slip changes slowly → 3 s window (integer km/h steps otherwise show up as fake acceleration) */
         for (let i = 0; i < n; i++) k[i] = qFit(s.time, ratio, i, halfR)[0];
         const kMed = percentile(Array.from(k).filter(isNum), 0.5); for (let i = 0; i < n; i++) if (!isNum(k[i]) || k[i] < 0.7 || k[i] > 1.3) k[i] = kMed;
         v = Float64Array.from(vR, (x, i) => x * k[i]); speedCal = true;
@@ -1056,17 +1104,17 @@ function estimatePower(L, pull, prof) {
         res.ratioCheck = isNum(base) ? 1 / base - 1 : 1 / wotK - 1;
       }
     }
-    const half = Math.max(3, Math.round(0.9 * sr / 2));
+    const half = Math.max(3, Math.round(1.2 * sr / 2));
     const pts = [];
     for (let i = 0; i < n; i++) {
       if (s.time[i] - s.time[0] < 0.3 || s.time[n - 1] - s.time[i] < 0.2 || !(v[i] > 3)) continue; // skip throttle tip-in and the edge before the shift
       const a = qDeriv(s.time, v, i, half); if (!isNum(a)) continue;
-      const F = m * rotF * a + 0.5 * rho * cda * v[i] * v[i] + crr * m * 9.81;
+      const F = m * rotF * a + 0.5 * rho * cda * v[i] * v[i] + crrAt(crr, v[i]) * m * 9.81;
       const kwW = F * v[i] / 1000;
       pts.push({ rpm: s.rpm[i], whp: kwW * 1.35962, hp: kwW / (1 - loss) * 1.35962, kw: kwW / (1 - loss), nm: kwW / (1 - loss) * 9549.3 / s.rpm[i] });
     }
-    if (pts.length > 6) { const sm = smooth(Float64Array.from(pts.map(p => p.whp)), 5); pts.forEach((p, i) => { p.whp = sm[i]; p.hp = sm[i] / (1 - loss); p.kw = p.hp / 1.35962; p.nm = p.kw * 9549.3 / p.rpm; }); }
-    let ratioWarn = '';
+    // robust curve: LOESS over rpm (±250 rpm) instead of picking the max of a noisy curve
+    if (pts.length > 6) { const xs = pts.map(p => p.rpm), ys = pts.map(p => p.whp); const lw = Math.max(250, (Math.max(...xs) - Math.min(...xs)) * 0.06); const sm = xs.map(x => loessAt(xs, ys, x, lw)); pts.forEach((p, i) => { if (isNum(sm[i])) p.whp = sm[i]; p.hp = p.whp / (1 - loss); p.kw = p.hp / 1.35962; p.nm = p.kw * 9549.3 / p.rpm; }); }
     if (!speedCal && has(s, 'speed')) res.notes.push('Snelheid is gelogd maar te weinig bruikbaar (≥ 20 km/h) voor kalibratie.');
     if (speedCal && isNum(res.ratioCheck) && Math.abs(res.ratioCheck) > 0.04) res.notes.push(`Bij rustig rijden wijkt de verhouding toerental/snelheid ${(res.ratioCheck * 100).toFixed(1)}% af van de ingestelde overbrenging en band. Omdat de app met de gelogde snelheid rekent heeft dat weinig invloed, maar controleer de bandenmaat in Settings.`);
     if (speedCal && res.slip && isNum(res.slip.net) && res.slip.net > 0.012) res.notes.push(`Onder vollast draaide de motor gemiddeld ${(res.slip.net * 100).toFixed(1)}% sneller dan bij rustig rijden in dezelfde versnelling (piek ${(res.slip.peak * 100).toFixed(1)}%). Dat is slip van de lock-up-koppeling van de automaat en/of van de achterbanden. De app rekent met de echte snelheid, dus hiervoor is gecorrigeerd — zonder correctie zou het vermogen ongeveer ${Math.round(res.slip.net * 200)}% te hoog uitvallen.`);
@@ -1075,9 +1123,21 @@ function estimatePower(L, pull, prof) {
       const pk = pts.reduce((a, b) => b.hp > a.hp ? b : a), tpk = pts.reduce((a, b) => b.nm > a.nm ? b : a);
       let unc = 0.07; if (res.gearSrc !== 'gelogd') unc += 0.04; if (sr < 8) unc += 0.03; if (!speedCal) unc += 0.05;
       vd = { id: 'vdyno', speedCal, name: speedCal ? 'Virtuele dyno — acceleratie uit toerental, gekalibreerd op de gelogde snelheid' : 'Virtuele dyno — acceleratie uit het toerentalverloop (geen snelheid gelogd)', kind: 'geschat', basis: 'wheel', pts, peakHp: pk.hp, peakHpRpm: pk.rpm, peakWhp: pk.whp, peakNm: tpk.nm, peakNmRpm: tpk.rpm, unc,
-        desc: `Snelheid = toerental ÷ (${ratios[gear - 1]} × ${fd}) × bandomtrek ${tyre.c.toFixed(3)} m (${tyre.src}); versnelling ${gear} (${res.gearSrc})${speedCal ? '. Daarna per moment gekalibreerd op de gelogde voertuigsnelheid (lokale fit over 1,2 s), zodat slip van automaat en banden niet als acceleratie meetelt' : ''}. De laatste 0,2 s vóór het schakelen en de eerste 0,3 s na het intrappen tellen niet mee. Acceleratie = afgeleide van een lokale kwadratische fit over ${(2 * half / sr).toFixed(1)} s. Kracht = m·k·a + ½·ρ·CdA·v² + Crr·m·g met m = ${m} kg, k (draaiende massa's) = ${rotF.toFixed(3)}, CdA = ${cda.toFixed(2)} m², Crr = ${crr}. Wielvermogen = kracht × snelheid; motorvermogen = wielvermogen ÷ (1 − ${(loss * 100).toFixed(0)}% aandrijflijnverlies).`,
+        desc: `Snelheid = toerental ÷ (${ratios[gear - 1]} × ${fd}) × bandomtrek ${tyre.c.toFixed(3)} m (${tyre.src}); versnelling ${gear} (${res.gearSrc})${speedCal ? '. Daarna per moment gekalibreerd op de gelogde voertuigsnelheid (lokale fit over 1,2 s), zodat slip van automaat en banden niet als acceleratie meetelt' : ''}. De laatste 0,2 s vóór het schakelen en de eerste 0,3 s na het intrappen tellen niet mee. Acceleratie = afgeleide van een lokale kwadratische fit over ${(2 * half / sr).toFixed(1)} s. Kracht = m·k·a + ½·ρ·CdA·v² + Crr(v)·m·g met m = ${m} kg, k (draaiende massa's, 1,04 + 0,0025 × totale overbrenging²) = ${rotF.toFixed(3)}, CdA = ${cda.toFixed(2)} m², luchtdichtheid ρ = ${rho.toFixed(3)} kg/m³ (${rhoSrc}), rolweerstand Crr = ${crr} + 0,0016·(V/100) + 0,0003·(V/100)⁴ (stijgt met de snelheid). De curve wordt daarna gladgestreken met een LOESS-fit over ±250 rpm, zodat één ruizige meting de piek niet opblaast. Wielvermogen = kracht × snelheid; motorvermogen = wielvermogen ÷ (1 − ${(loss * 100).toFixed(0)}% aandrijflijnverlies).`,
         warn: 'Dezelfde natuurkunde als een rollenbank (die meet ook acceleratie), maar dan op de weg. Grootste invloeden: het ingevulde gewicht (±50 kg ≈ ±3%), helling van de weg (1% helling ≈ 3–4%), wind, en de juiste versnelling/overbrenging/bandmaat. Rij de pull op een vlakke weg, bij voorkeur in beide richtingen.' };
     } else res.notes.push('Virtuele dyno: te weinig bruikbare meetpunten in deze pull.');
+  }
+
+  /* ---- Plausibility check: fuel used per kWh (BSFC). Not a power estimate — only a sanity check of the virtual dyno ---- */
+  if (vd && has(s, 'airmass') && has(s, 'lambda_act')) {
+    const st = fuelOf(prof).afr, hiR = pull.rpmStart + (pull.rpmEnd - pull.rpmStart) * 0.5, b = [];
+    vd.pts.forEach(p => { if (p.rpm < hiR || !(p.kw > 30)) return; let bi = 0, bd = Infinity; for (let i = 0; i < n; i++) { const d = Math.abs(s.rpm[i] - p.rpm); if (d < bd) { bd = d; bi = i; } } const lam = s.lambda_act[bi], am = s.airmass[bi]; if (lam > 0.6 && am > 0) b.push(am / (lam * st) / p.kw); });
+    if (b.length >= 4) {
+      const q = percentile(b, 0.5) * 1000; res.bsfc = q; // g/kWh
+      res.notes.push(q < 260 ? `Controle brandstofverbruik: de virtuele dyno komt uit op ${fmtInt(q)} g brandstof per kWh. Dat is zuiniger dan een benzinemotor onder vollast realistisch haalt (beste waarden ±225–260 g/kWh, onder vollast met verrijking eerder 280–380). Het vermogen valt hier dus waarschijnlijk te HOOG uit: weg licht bergaf, wind mee of een te hoog ingevuld gewicht.`
+        : q > 420 ? `Controle brandstofverbruik: de virtuele dyno komt uit op ${fmtInt(q)} g brandstof per kWh. Dat is veel voor een motor onder vollast (verwacht ±280–380 g/kWh met verrijking). Het vermogen valt hier mogelijk te LAAG uit: weg licht bergop, wind tegen of een te laag ingevuld gewicht — of de luchtmassameting wijkt af.`
+        : `Controle brandstofverbruik: ${fmtInt(q)} g brandstof per kWh in de bovenste helft van de pull. Dat past bij een benzinemotor onder vollast met verrijking (±280–380 g/kWh), dus de vermogensschatting is aannemelijk.`);
+    }
   }
 
   /* ---- Method 2: ECU-reported torque × rpm ---- */
@@ -1113,7 +1173,7 @@ function estimatePower(L, pull, prof) {
   if (vd && ecu) {
     const hi = pull.rpmStart + (pull.rpmEnd - pull.rpmStart) * 0.5;
     const r = []; vd.pts.forEach(p => { if (p.rpm < hi) return; const e = ecu.pts.reduce((a, b) => Math.abs(b.rpm - p.rpm) < Math.abs(a.rpm - p.rpm) ? b : a); if (e && e.nm > 50) r.push(p.nm / e.nm); });
-    if (r.length >= 3) { const q = percentile(r, 0.5); res.ecuRatio = q; if (q > 1.10) res.notes.push(`De virtuele dyno meet in de bovenste helft van de pull ongeveer ${Math.round((q - 1) * 100)}% méér koppel dan de DME rapporteert. Het ECU-koppel is hier dus geen goede maat voor het echte vermogen.`); else if (q < 0.9) res.notes.push(`De virtuele dyno meet ongeveer ${Math.round((1 - q) * 100)}% minder dan het ECU-koppel. Controleer het ingevulde gewicht, de versnelling en de bandenmaat, en of de weg vlak was.`); else res.notes.push('Virtuele dyno en ECU-koppel komen binnen 10% overeen.'); }
+    if (r.length >= 3) { const q = percentile(r, 0.5); res.ecuRatio = q; if (q > 1.10) res.notes.push(`De virtuele dyno meet in de bovenste helft van de pull ongeveer ${Math.round((q - 1) * 100)}% méér koppel dan de DME rapporteert. Het ECU-koppel is hier dus geen goede maat voor het echte vermogen. Dat is gebruikelijk: tunes houden het gerapporteerde koppel vaak bewust onder de koppelgrens van de standaard B58-transmissiesoftware (±550 Nm), zodat de automaat niet ingrijpt.`); else if (q < 0.9) res.notes.push(`De virtuele dyno meet ongeveer ${Math.round((1 - q) * 100)}% minder dan het ECU-koppel. Controleer het ingevulde gewicht, de versnelling en de bandenmaat, en of de weg vlak was.`); else res.notes.push('Virtuele dyno en ECU-koppel komen binnen 10% overeen.'); }
   }
   // completeness of the pull
   if (res.methods.length) {
@@ -1125,11 +1185,7 @@ function estimatePower(L, pull, prof) {
   // --- weather correction (DIN 70020 / SAE J1349) ---
   const std = (ST && ST.settings && ST.settings.powerStd) || 'din';
   if (std !== 'none' && res.methods.length) {
-    let pBar = NaN, pSrc = '', tC = NaN, tSrc = '';
-    if (has(s, 'amb_press')) { pBar = mean(s.amb_press); pSrc = 'omgevingsdruk uit log'; }
-    if (has(s, 'amb_temp')) { tC = mean(s.amb_temp); tSrc = 'omgevingstemperatuur uit log'; }
-    else if (isNum(parseFloat(L.rec && L.rec.ambientTemp))) { tC = parseFloat(L.rec.ambientTemp); tSrc = 'omgevingstemperatuur (handmatig)'; }
-    else if (has(s, 'iat')) { tC = firstNum(s.iat); tSrc = 'IAT bij start pull (benadering van omgevingstemperatuur)'; }
+    const { pBar, pSrc, tC, tSrc } = ambientOf(L, s);
     if (isNum(pBar) && pBar > 0.6 && isNum(tC)) {
       const pHpa = pBar * 1000; let cf;
       if (std === 'sae') cf = 1.18 * (990 / pHpa) * Math.sqrt((tC + 273.15) / 298) - 0.18;
@@ -1168,7 +1224,7 @@ function diagnose(L, pull) {
   /* ---------- 1. Timing corrections: single cylinder vs many ---------- */
   const ck = corrKeysOf(s);
   if (ck.length) {
-    const per = ck.map(k => { let cnt = 0, mn = 0, at = 0; for (let i = 0; i < n; i++) { if (s[k][i] <= T.corrO) cnt++; if (s[k][i] < mn) { mn = s[k][i]; at = i; } } return { cyl: P[k].cyl, cnt, mn, at }; }).sort((a, b) => b.cnt - a.cnt || a.mn - b.mn);
+    const per = ck.map(k => { let cnt = 0, mn = 0, at = 0; for (let i = 0; i < n; i++) { if (s[k][i] <= T.corrN) cnt++; if (s[k][i] < mn) { mn = s[k][i]; at = i; } } return { cyl: P[k].cyl, cnt, mn, at }; }).sort((a, b) => b.cnt - a.cnt || a.mn - b.mn);
     const hit = per.filter(p => p.cnt > 0);
     const totalCnt = hit.reduce((a, p) => a + p.cnt, 0);
     if (hit.length) {
@@ -1176,17 +1232,17 @@ function diagnose(L, pull) {
       const severe = top.mn <= T.corrR;
       const leanToo = fk('lambda_lean');
       const iatHigh = st.iat && st.iat.max >= T.iatO;
-      let zlo = Infinity, zhi = -Infinity, ztot = 0, zlow = 0; ck.forEach(k => { for (let i = 0; i < n; i++) if (s[k][i] <= T.corrO) { zlo = Math.min(zlo, rpm[i]); zhi = Math.max(zhi, rpm[i]); ztot++; if (rpm[i] < 3500) zlow++; } });
+      let zlo = Infinity, zhi = -Infinity, ztot = 0, zlow = 0; ck.forEach(k => { for (let i = 0; i < n; i++) if (s[k][i] <= T.corrN) { zlo = Math.min(zlo, rpm[i]); zhi = Math.max(zhi, rpm[i]); ztot++; if (rpm[i] < 3500) zlow++; } });
       const lowZone = ztot > 0 && zlow / ztot >= 0.6;
       const zoneTxt = `Correcties tussen ${fmtInt(zlo)} en ${fmtInt(zhi)} rpm${lowZone ? ` — ${Math.round(zlow / ztot * 100)}% onder 3.500 rpm` : ''}`;
       // dominant cylinder in other logs (helps tell hardware from tune)
       let otherTxt = '';
-      try { const others = ST.logs.filter(r => r.id !== L.id).map(r => ST.cache.get(r.id)).filter(Boolean); const dom = others.map(X => { const xp = curPull(X); if (!xp) return null; const xs = pullSlice(X, xp); const xk = corrKeysOf(xs); if (!xk.length) return null; const c = xk.map(k => { let cn = 0; for (let i = 0; i < xs._n; i++) if (xs[k][i] <= T.corrO) cn++; return [P[k].cyl, cn]; }).sort((a, b) => b[1] - a[1]); return c[0][1] ? `${X.rec.version}: vooral cil. ${c[0][0]}` : null; }).filter(Boolean); if (dom.length) otherTxt = 'Andere logs — ' + dom.join('; '); } catch (e) { }
+      try { const others = ST.logs.filter(r => r.id !== L.id).map(r => ST.cache.get(r.id)).filter(Boolean); const dom = others.map(X => { const xp = curPull(X); if (!xp) return null; const xs = pullSlice(X, xp); const xk = corrKeysOf(xs); if (!xk.length) return null; const c = xk.map(k => { let cn = 0; for (let i = 0; i < xs._n; i++) if (xs[k][i] <= T.corrN) cn++; return [P[k].cyl, cn]; }).sort((a, b) => b[1] - a[1]); return c[0][1] ? `${X.rec.version}: vooral cil. ${c[0][0]}` : null; }).filter(Boolean); if (dom.length) otherTxt = 'Andere logs — ' + dom.join('; '); } catch (e) { }
       if (share >= 0.6 && top.cnt >= 3) {
         const otherCyl = otherTxt && !otherTxt.includes(`cil. ${top.cyl}`);
         add({ id: 'cyl_single', sev: severe ? 'red' : 'orange', conf: otherCyl ? 'mogelijk' : top.cnt >= 8 ? 'waarschijnlijk' : 'mogelijk',
           title: `Ontsteking trekt vooral terug op cilinder ${top.cyl}`,
-          evidence: [`Cilinder ${top.cyl}: ${top.cnt}× een correctie ≤ ${T.corrO}°, slechtste ${top.mn.toFixed(2)}° bij ${fmtInt(r0(top.at))} rpm`, ...hit.slice(1).map(p => `Cilinder ${p.cyl}: ${p.cnt}× (slechtste ${p.mn.toFixed(2)}°)`), `${Math.round(share * 100)}% van alle correcties zit op cilinder ${top.cyl}`, ...(otherTxt ? [otherTxt] : []), (() => { const k = 'cor_cyl' + top.cyl; let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) if (s[k][i] <= T.corrO) { lo = Math.min(lo, rpm[i]); hi = Math.max(hi, rpm[i]); } return `Correcties tussen ${fmtInt(lo)} en ${fmtInt(hi)} rpm`; })()],
+          evidence: [`Cilinder ${top.cyl}: ${top.cnt}× een correctie ≤ ${T.corrN}°, slechtste ${top.mn.toFixed(2)}° bij ${fmtInt(r0(top.at))} rpm`, ...hit.slice(1).map(p => `Cilinder ${p.cyl}: ${p.cnt}× (slechtste ${p.mn.toFixed(2)}°)`), `${Math.round(share * 100)}% van alle correcties zit op cilinder ${top.cyl}`, ...(otherTxt ? [otherTxt] : []), (() => { const k = 'cor_cyl' + top.cyl; let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) if (s[k][i] <= T.corrN) { lo = Math.min(lo, rpm[i]); hi = Math.max(hi, rpm[i]); } return `Correcties tussen ${fmtInt(lo)} en ${fmtInt(hi)} rpm`; })()],
           explain: `Als de klopregeling steeds op dezelfde cilinder ingrijpt, ligt de oorzaak meestal bij die cilinder zelf en niet bij de tune als geheel. De meest voorkomende oorzaken op een getunede B58 zijn een versleten of verkeerd afgestelde bougie, of een bobine die onder hoge cilinderdruk zwak wordt. Een injector die minder goed verstuift kan hetzelfde beeld geven.` + (otherCyl ? ' Let op: in je andere logs zit de klopregeling vooral op een andere cilinder. Dat maakt een defect onderdeel op deze cilinder minder waarschijnlijk en wijst eerder op de tune of de brandstof.' : ''),
           steps: [`Lees foutcodes uit (misfire-codes voor cilinder ${top.cyl}).`, `Wissel de bobine van cilinder ${top.cyl} met een naastgelegen cilinder en maak een nieuwe log onder dezelfde omstandigheden.`, `Verhuist de correctie mee naar de andere cilinder → de bobine is de oorzaak. Blijft hij op cilinder ${top.cyl} → bougie of injector.`, 'Controleer de bougies: leeftijd, elektrodeafstand en warmtegraad (vraag je tuner welke bougie en afstand bij deze map horen).', 'Blijft het na nieuwe bougies en bobinewissel op dezelfde cilinder: laat de injector van die cilinder controleren (sproeibeeld/lekkage).'],
           parts: [{ p: `Bougie cilinder ${top.cyl} (bij voorkeur hele set)`, a: 'nakijken / vervangen', w: 'meest voorkomende oorzaak; bij een getunede motor slijten bougies sneller' }, { p: `Bobine cilinder ${top.cyl}`, a: 'wisseltest, vervangen indien de fout meeverhuist', w: 'een zwakke bobine geeft vonkproblemen onder hoge cilinderdruk' }, { p: `Injector cilinder ${top.cyl}`, a: 'laten controleren', w: 'als bougie en bobine het niet oplossen' }],
@@ -1702,11 +1758,11 @@ RENDER.analysis = async el => {
   $('#mapBtn', el).onclick = () => mappingModal(L);
 };
 const CHECKLIST = [
-  ['Basis', [['rpm', 'RPM', 1], ['pedal', 'Accel Ped. Pos.', 1], ['throttle', 'Throttle Position', 1], ['gear', 'Gear', 1], ['speed', 'Vehicle speed', 0], ['time', 'Time', 1]]],
+  ['Basis', [['rpm', 'RPM', 1], ['pedal', 'Accel Ped. Pos.', 1], ['throttle', 'Throttle Position', 1], ['gear', 'Gear', 1], ['speed', 'Speed (voor nauwkeurige vermogensschatting)', 1], ['time', 'Time', 1]]],
   ['Boost', [['boost_act', 'Boost (pre-throttle)', 1], ['boost_tgt', 'Boost target', 1], ['wgdc', 'WGDC', 1], ['ewg', 'Raw pos. EWG', 0], ['boost_mani', 'Boost (mani)', 0], ['boost_dev_log', 'Boost deviation', 0]]],
   ['Motor', [['load_act', 'Load act.', 1], ['load_req', 'Load req.', 1], ['airmass', 'MAF', 1], ['torque', 'Torque act.', 1], ['torque_lim_idx', 'Torque Limit Index', 0], ['amb_press', 'Amb. pressure', 0]]],
   ['Ontsteking', [['ign_cyl', 'Timing Cyl. 1–6', 1], ['cor_cyl', 'Cyl1–6 Timing Cor', 1]]],
-  ['Brandstof', [['lambda_act', 'Lambda (AFR)', 1], ['lambda_tgt', 'Lambda target', 1], ['hpfp_act', 'Rail pressure', 1], ['hpfp_tgt', 'Rail pressure target', 0], ['lpfp_act', 'Low pressure fuel (LPFP)', 1], ['stft', 'STFT', 0]]],
+  ['Brandstof', [['lambda_act', 'Lambda (AFR)', 1], ['lambda_tgt', 'Lambda target', 1], ['hpfp_act', 'Rail pressure', 1], ['hpfp_tgt', 'Rail pressure target', 0], ['lpfp_act', 'Low pressure fuel (LPFP)', 1], ['hpfp_angle', 'HPFP-hoek / MSV angle', 0], ['stft', 'STFT', 0]]],
   ['Temperatuur', [['iat', 'IAT', 1], ['coolant', 'Coolant temp', 0], ['oil', 'Oil temp', 0], ['egt', 'Exhaust gas calculated temp.', 0], ['amb_temp', 'Ambient temp', 0]]]
 ];
 function checklistHTML(L) {
@@ -1889,7 +1945,7 @@ RENDER.power = async el => {
   if (!L) { el.innerHTML = '<h2>Power Estimation</h2>' + noLogCard(); bindCommon(el); return; }
   const pull = curPull(L), pw = powerOf(L, pull), prof = profileOf(L.rec), dy = L.rec.dyno || {};
   let h = `<h2>Power Estimation</h2><div class="card"><div class="row"><div style="flex:1;min-width:0"><b>${esc(L.rec.version)}</b> <span class="mut small">${esc(L.rec.name)}</span></div></div><div style="margin-top:8px">${pullSelect(L, 'pPull')}</div>
-    ${pull ? `<div class="row small" style="margin-top:8px;gap:8px"><span class="mut">Versnelling van deze pull:</span>${isNum(pull.gear) ? `<b>${pull.gear}e</b> <span class="mut">(${pull.gearEst ? 'geschat uit snelheid' : 'uit de log'})</span>` : `<select id="pGear" class="mapsel" style="width:auto"><option value="">onbekend — kies</option>${gearRatiosOf(prof).map((r, i) => `<option value="${i + 1}" ${+L.rec.manualGear === i + 1 ? 'selected' : ''}>${i + 1}e (${r})</option>`).join('')}</select>`}</div>` : ''}</div>`;
+    ${pull && !has(L.data, 'amb_temp') ? `<div class="row small" style="margin-top:8px;gap:8px"><span class="mut">Buitentemperatuur tijdens de log:</span><input type="number" step="0.5" id="pAmb" class="mapsel" style="width:90px" value="${esc(L.rec.ambientTemp)}" placeholder="°C"><span class="mut">${L.rec.ambientTemp === '' || L.rec.ambientTemp == null ? 'niet ingevuld — nu wordt de IAT gebruikt' : '°C'}</span></div>` : ''}${pull ? `<div class="row small" style="margin-top:8px;gap:8px"><span class="mut">Versnelling van deze pull:</span>${isNum(pull.gear) ? `<b>${pull.gear}e</b> <span class="mut">(${pull.gearEst ? 'geschat uit snelheid' : 'uit de log'})</span>` : `<select id="pGear" class="mapsel" style="width:auto"><option value="">onbekend — kies</option>${gearRatiosOf(prof).map((r, i) => `<option value="${i + 1}" ${+L.rec.manualGear === i + 1 ? 'selected' : ''}>${i + 1}e (${r})</option>`).join('')}</select>`}</div>` : ''}</div>`;
   if (pw.ok && pw.partial) h += `<div class="notice warn"><b>Let op: dit is niet je piekvermogen.</b><br><span class="small">${esc(pw.notes[0].replace(/^Dit is NIET het piekvermogen van de auto:\s*/, '').replace(/^./, c => c.toUpperCase()))}</span></div>`;
   if (pw.ok && pw.methods[0].id === 'ecu' && !pw.methods.find(m => m.id === 'vdyno')) h += `<div class="notice small">Alleen het ECU-koppel is beschikbaar. ${isNum(pull && pull.gear) || +L.rec.manualGear ? '' : 'Kies hierboven de versnelling van de pull: dan berekent de app het vermogen ook uit de echte acceleratie (virtuele dyno), wat bij getunede auto’s meestal veel betrouwbaarder is.'}</div>`;
   if (!pw.ok) {
@@ -1922,11 +1978,14 @@ RENDER.power = async el => {
     <label class="f"><span>Rollenbank / correctienorm</span><input type="text" id="dyNote" value="${esc(dy.note || '')}" placeholder="bijv. Dynojet, DIN 70020"></label>
     <div class="row"><span class="sp"></span><button class="btn pri" id="dySave">Opslaan</button></div>
     ${(dy.hp || dy.whp) && pw.ok ? `<div class="notice small" style="margin-top:10px">Verschil schatting vs. rollenbank: ${dy.hp ? `motor ${((pw.methods[0].peakHp - dy.hp) / dy.hp * 100).toFixed(1)}%` : ''} ${dy.whp ? ` · wiel ${((pw.methods[0].peakWhp - dy.whp) / dy.whp * 100).toFixed(1)}%` : ''}</div>` : ''}</div>`;
+  if (pw.ok) h += await avgPullsHTML(L, pull);
+  h += hwCapacityHTML(L, pull);
   h += fuelHeadroomHTML(L, pull);
   h += await fuelFlowHTML(L, pull);
-  h += `<div class="notice small">Aannames voor de berekening (instelbaar onder Settings → Voertuigprofiel): massa ${prof.mass} kg, Cd ${prof.cd}, frontaal oppervlak ${prof.frontal} m², rolweerstand ${prof.crr}, aandrijflijnverlies ${prof.drivetrainLoss}%, eindoverbrenging ${prof.finalDrive}.</div>`;
+  h += `<div class="notice small">Aannames voor de berekening (instelbaar onder Settings → Voertuigprofiel): massa ${prof.mass} kg, Cd ${prof.cd}, frontaal oppervlak ${prof.frontal} m², rolweerstand ${prof.crr} (stijgt met snelheid), luchtdichtheid ${pw.rho ? pw.rho.toFixed(3) + ' kg/m³ (uit de log berekend)' : 'automatisch'}, aandrijflijnverlies ${prof.drivetrainLoss}%, eindoverbrenging ${prof.finalDrive}.</div>`;
   el.innerHTML = h;
-  bindPullSelect(el, L, 'pPull');
+  bindPullSelect(el, L, 'pPull'); bindAvgPulls(el, L);
+  const pa = $('#pAmb', el); if (pa) pa.onchange = async () => { L.rec.ambientTemp = pa.value; await saveRec(L.rec); L._p = {}; refresh(); };
   const pg = $('#pGear', el); if (pg) pg.onchange = async () => { L.rec.manualGear = pg.value ? +pg.value : ''; await saveRec(L.rec); L._p = {}; refresh(); };
   const db_ = $('#dynoBtn', el); if (db_) db_.onclick = () => dynoSheet(L);
   $('#dySave', el).onclick = async () => { L.rec.dyno = { hp: $('#dyHp', el).value, whp: $('#dyWhp', el).value, nm: $('#dyNm', el).value, date: $('#dyDate', el).value, note: $('#dyNote', el).value }; await saveRec(L.rec); toast('Rollenbankmeting opgeslagen'); refresh(); };
@@ -2312,9 +2371,9 @@ RENDER.settings = async el => {
   let h = `<h2>Settings</h2>
   <div class="card accent"><div class="row"><h3 style="flex:1;margin:0">Voertuigprofiel</h3><select id="profSel" class="mapsel" style="width:auto">${ST.profiles.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
   <div class="row" style="margin:10px 0"><button class="btn sm" id="pNew">Nieuw profiel</button><button class="btn sm" id="pDup">Dupliceren</button><button class="btn sm dang" id="pDel" ${ST.profiles.length < 2 ? 'disabled' : ''}>Verwijderen</button></div>
-  <div class="fg c3">${inp('name', 'Profielnaam', p.name)}${pickHTML('model', 'Auto', p.model)}${pickHTML('engine', 'Motor', p.engine)}${pickHTML('turbo', 'Turbo', p.turbo)}${pickHTML('drive', 'Aandrijving', p.drive || 'Achterwielaandrijving')}${pickHTML('transmission', 'Transmissie', p.transmission)}${pickHTML('tcu', 'Transmissie-flash (xHP)', p.tcu || 'Geen (standaard)')}${pickHTML('fuel', 'Brandstof', p.fuel)}${pickHTML('software', 'Software', p.software)}${pickHTML('map', 'Huidige map', p.map)}<label class="f"><span>Hogedrukpomp (HPFP)</span><select data-pf="hpfpType">${Object.entries(HPFP_TYPES).map(([k, v]) => `<option value="${k}" ${(p.hpfpType || 'gen1') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
+  <div class="fg c3">${inp('name', 'Profielnaam', p.name)}${pickHTML('model', 'Auto', p.model)}${pickHTML('engine', 'Motor', p.engine)}${pickHTML('turbo', 'Turbo', p.turbo)}${pickHTML('drive', 'Aandrijving', p.drive || 'Achterwielaandrijving')}${pickHTML('transmission', 'Transmissie', p.transmission)}${pickHTML('tcu', 'Transmissie-flash (xHP)', p.tcu || 'Geen (standaard)')}${pickHTML('fuel', 'Brandstof', p.fuel)}${inp('ethanol', 'Ethanol in tank (%) — leeg = uit brandstofnaam', isNum(+p.ethanol) && p.ethanol !== '' ? p.ethanol : '', 'number', 1)}${pickHTML('software', 'Software', p.software)}${pickHTML('map', 'Huidige map', p.map)}<label class="f"><span>Hogedrukpomp (HPFP)</span><select data-pf="hpfpType">${Object.entries(HPFP_TYPES).map(([k, v]) => `<option value="${k}" ${(p.hpfpType || 'gen1') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
   ${modsHTML(p)}
-  <details class="acc"><summary>Aannames voor vermogensschatting</summary><p class="small mut" style="margin:8px 0 0">Het gewicht is de belangrijkste invoer (±50 kg ≈ ±3% vermogen). Neem de <b>massa rijklaar</b> van je kentekencard of uit de RDW-kentekencheck (inclusief bestuurder en 90% tank) en tel extra inzittenden of bagage op. Standaardwaarden: BMW 340i automaat — eindoverbrenging 2,81, versnellingen volgens BMW-specificatie.</p><div class="fg c3" style="margin-top:10px">${inp('mass', 'Massa rijklaar incl. bestuurder (kg)', p.mass, 'number', 1)}${inp('cd', 'Cd', p.cd, 'number', 0.01)}${inp('frontal', 'Frontaal opp. (m²)', p.frontal, 'number', 0.01)}${inp('crr', 'Rolweerstand Crr', p.crr, 'number', 0.001)}${inp('rho', 'Luchtdichtheid (kg/m³)', p.rho, 'number', 0.01)}${inp('drivetrainLoss', 'Aandrijflijnverlies (%)', p.drivetrainLoss, 'number', 0.5)}${inp('finalDrive', 'Eindoverbrenging', p.finalDrive, 'number', 0.01)}${inp('injLimit', 'Injector duty limiet (%)', p.injLimit || 92, 'number', 1)}${inp('hpfpDisp', 'HPFP-slagvolume (cc/omw, leeg = op type)', parseFloat(p.hpfpDisp) > 0 ? p.hpfpDisp : '', 'number', 0.001)}${inp('hpfpEff', 'HPFP-pompefficiëntie (%)', parseFloat(p.hpfpEff) > 0 ? p.hpfpEff : 85, 'number', 1)}${pickHTML('tireSize', 'Bandenmaat aangedreven as', p.tireSize || '255/40 R18')}<label class="f"><span>Bandomtrek (m, leeg = uit bandenmaat)</span><input type="number" step="0.001" data-pf="tireCirc" value="${esc(parseFloat(p.tireCirc) > 1.4 ? p.tireCirc : '')}" placeholder="${tyreCircOf(p).c.toFixed(3)}"></label>${inp('gearRatios', 'Versnellingsverhoudingen', p.gearRatios)}</div><p class="small mut">Standaardwaarden zijn indicatief voor een F30 340i met ZF 8HP — controleer ze voor jouw auto.</p></details>
+  <details class="acc"><summary>Aannames voor vermogensschatting</summary><p class="small mut" style="margin:8px 0 0">Het gewicht is de belangrijkste invoer (±50 kg ≈ ±3% vermogen). Neem de <b>massa rijklaar</b> van je kentekencard of uit de RDW-kentekencheck (inclusief bestuurder en 90% tank) en tel extra inzittenden of bagage op. Standaardwaarden: BMW 340i automaat — eindoverbrenging 2,81, versnellingen volgens BMW-specificatie.</p><div class="fg c3" style="margin-top:10px">${inp('mass', 'Massa rijklaar incl. bestuurder (kg)', p.mass, 'number', 1)}${inp('cd', 'Cd', p.cd, 'number', 0.01)}${inp('frontal', 'Frontaal opp. (m²)', p.frontal, 'number', 0.01)}${inp('crr', 'Rolweerstand Crr bij lage snelheid', p.crr, 'number', 0.001)}${inp('drivetrainLoss', 'Aandrijflijnverlies (%)', p.drivetrainLoss, 'number', 0.5)}${inp('finalDrive', 'Eindoverbrenging', p.finalDrive, 'number', 0.01)}${inp('injLimit', 'Injector duty limiet (%)', p.injLimit || 92, 'number', 1)}${inp('hpfpDisp', 'HPFP-slagvolume (cc/omw, leeg = op type)', parseFloat(p.hpfpDisp) > 0 ? p.hpfpDisp : '', 'number', 0.001)}${inp('hpfpEff', 'HPFP-pompefficiëntie (%)', parseFloat(p.hpfpEff) > 0 ? p.hpfpEff : 85, 'number', 1)}${pickHTML('tireSize', 'Bandenmaat aangedreven as', p.tireSize || '255/40 R18')}<label class="f"><span>Bandomtrek (m, leeg = uit bandenmaat)</span><input type="number" step="0.001" data-pf="tireCirc" value="${esc(parseFloat(p.tireCirc) > 1.4 ? p.tireCirc : '')}" placeholder="${tyreCircOf(p).c.toFixed(3)}"></label>${inp('gearRatios', 'Versnellingsverhoudingen', p.gearRatios)}</div><p class="small mut">Standaardwaarden zijn indicatief voor een F30 340i met ZF 8HP — controleer ze voor jouw auto.</p></details>
   <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn pri" id="pSave">Profiel opslaan</button></div></div>
   <div class="card"><h3>Analyse & weergave</h3><div class="fg c3">
    <label class="f"><span>Boost-eenheid grafieken</span><select data-s="boostUnit"><option value="bar" ${S.boostUnit === 'bar' ? 'selected' : ''}>bar</option><option value="psi" ${S.boostUnit === 'psi' ? 'selected' : ''}>psi</option></select></label>
@@ -2389,6 +2448,8 @@ async function exportAllLogs() {
 async function initData() {
   ST.settings = Object.assign({}, structuredClone(DEFAULT_SETTINGS));
   const s = await DB.get('settings', 'app'); if (s && s.value) { ST.settings = Object.assign(ST.settings, s.value); ST.settings.th = Object.assign({}, DEFAULT_SETTINGS.th, s.value.th || {}); }
+  // settings v2: thresholds re-based on B58 tuner practice (timing −3/−5°, rail pressure −8/−15%); only replace untouched old defaults
+  if (s && s.value && !(s.value.setVer >= 2)) { const th = ST.settings.th; if (th.corrO === -1.5 && th.corrR === -3) { th.corrO = -3; th.corrR = -5; } if (th.hpfpDropO === 10 && th.hpfpDropR === 20) { th.hpfpDropO = 8; th.hpfpDropR = 15; } ST.settings.setVer = 2; await DB.put('settings', { key: 'app', value: ST.settings }); }
   ST.profiles = await DB.all('profiles');
   if (!ST.profiles.length) { await DB.put('profiles', DEFAULT_PROFILE); ST.profiles = [structuredClone(DEFAULT_PROFILE)]; }
   for (const p of ST.profiles) if (!(p.physVer >= 2)) {
@@ -2400,6 +2461,8 @@ async function initData() {
     p.physVer = 2; await DB.put('profiles', p);
   }
   for (const p of ST.profiles) if (!(p.physVer >= 3)) { if (+p.cd === 0.27 && +p.frontal === 2.22) { p.cd = 0.29; p.frontal = 2.2; } p.physVer = 3; await DB.put('profiles', p); }
+  // v4: Crr is now the low-speed base of a speed-dependent model (0.010); air density is computed from the log
+  for (const p of ST.profiles) if (!(p.physVer >= 4)) { if (+p.crr === 0.012) p.crr = 0.010; delete p.rho; p.physVer = 4; await DB.put('profiles', p); }
   const ap = await DB.get('settings', 'activeProfile'); ST.activeProfileId = ap && ST.profiles.find(p => p.id === ap.value) ? ap.value : ST.profiles[0].id;
   ST.logs = (await DB.all('logs')).sort((a, b) => a.order - b.order);
   const al = await DB.get('settings', 'activeLog'); ST.activeId = al && recById(al.value) ? al.value : (ST.logs.length ? ST.logs[ST.logs.length - 1].id : null);
@@ -2624,7 +2687,7 @@ async function cylTrend() {
     let L; try { L = await getLog(r.id); } catch (e) { continue; }
     const p = curPull(L); if (!p) continue;
     const s = pullSlice(L, p); const ck = corrKeysOf(s); if (!ck.length) continue;
-    const per = {}; CYL.forEach(c => { const k = 'cor_cyl' + c; if (!has(s, k)) return; let mn = 0, cnt = 0; for (let i = 0; i < s._n; i++) { if (s[k][i] < mn) mn = s[k][i]; if (s[k][i] <= ST.settings.th.corrO) cnt++; } per[c] = { mn, cnt }; });
+    const per = {}; CYL.forEach(c => { const k = 'cor_cyl' + c; if (!has(s, k)) return; let mn = 0, cnt = 0; for (let i = 0; i < s._n; i++) { if (s[k][i] < mn) mn = s[k][i]; if (s[k][i] <= ST.settings.th.corrN) cnt++; } per[c] = { mn, cnt }; });
     pts.push({ L, date: r.logDate, per });
   }
   return pts;
@@ -2683,20 +2746,20 @@ async function heatmapHTML(scope, cyl) {
       if (ri < 0 || li < 0) continue;
       const mn = Math.min(...ck.map(k => isNum(d[k][i]) ? d[k][i] : 0));
       const key = ri + '_' + li; const c = cells[key] || (cells[key] = { n: 0, hit: 0, worst: 0 });
-      c.n++; if (mn <= ST.settings.th.corrO) c.hit++; if (mn < c.worst) c.worst = mn;
+      c.n++; if (mn <= ST.settings.th.corrN) c.hit++; if (mn < c.worst) c.worst = mn;
     }
   }
   if (!anyCorr) return '<p class="small mut">Geen timing corrections per cilinder in de log(s).</p>';
   if (!anyLoad) return '<p class="small mut">Engine load (Load act.) is niet gelogd — nodig voor de heatmap.</p>';
   const T = ST.settings.th;
-  const color = c => { if (!c) return 'transparent'; if (c.worst <= T.corrR) return `rgba(239,68,68,${0.35 + 0.5 * Math.min(1, c.hit / c.n * 3)})`; if (c.worst <= T.corrO) return `rgba(245,158,11,${0.3 + 0.5 * Math.min(1, c.hit / c.n * 3)})`; if (c.worst < 0) return 'rgba(245,158,11,.12)'; return 'rgba(34,197,94,.18)'; };
+  const color = c => { if (!c) return 'transparent'; if (c.worst <= T.corrR) return `rgba(239,68,68,${0.35 + 0.5 * Math.min(1, c.hit / c.n * 3)})`; if (c.worst <= T.corrO) return `rgba(245,158,11,${0.45 + 0.4 * Math.min(1, c.hit / c.n * 3)})`; if (c.worst <= T.corrN) return `rgba(245,158,11,${0.18 + 0.2 * Math.min(1, c.hit / c.n * 3)})`; if (c.worst < 0) return 'rgba(245,158,11,.08)'; return 'rgba(34,197,94,.18)'; };
   let h = `<div class="tw"><table style="font-size:11px;border-collapse:separate;border-spacing:2px;min-width:560px"><thead><tr><th style="font-size:10px">Load \\ RPM</th>${RB.map(r => `<th class="n" style="font-size:10px;padding:2px">${r / 1000}k</th>`).join('')}</tr></thead><tbody>`;
   for (let li = LB.length - 1; li >= 0; li--) {
     h += `<tr><th style="font-size:10px;white-space:nowrap;padding:2px 4px">${LB[li]}${li < LB.length - 1 ? '–' + LB[li + 1] : '+'}%</th>`;
-    RB.forEach((_, ri) => { const c = cells[ri + '_' + li]; h += `<td style="background:${color(c)};text-align:center;padding:5px 2px;border-radius:4px;border:0" title="${c ? `${c.n} samples, ${c.hit}× ≤ ${T.corrO}°, slechtste ${c.worst.toFixed(1)}°` : 'geen data'}">${c ? (c.worst < 0 ? c.worst.toFixed(1) : '·') : ''}</td>`; });
+    RB.forEach((_, ri) => { const c = cells[ri + '_' + li]; h += `<td style="background:${color(c)};text-align:center;padding:5px 2px;border-radius:4px;border:0" title="${c ? `${c.n} samples, ${c.hit}× ≤ ${T.corrN}°, slechtste ${c.worst.toFixed(1)}°` : 'geen data'}">${c ? (c.worst < 0 ? c.worst.toFixed(1) : '·') : ''}</td>`; });
     h += '</tr>';
   }
-  h += `</tbody></table></div><p class="small mut">Getal = slechtste correctie in dat gebied. <span style="color:var(--bad)">Rood</span> ≤ ${T.corrR}°, <span style="color:var(--warn)">oranje</span> ≤ ${T.corrO}° (sterkere kleur = vaker), groen = gemeten zonder correctie, leeg = geen data. Load = engine load (Load act.).</p>`;
+  h += `</tbody></table></div><p class="small mut">Getal = slechtste correctie in dat gebied. <span style="color:var(--bad)">Rood</span> ≤ ${T.corrR}°, <span style="color:var(--warn)">oranje</span> ≤ ${T.corrO}°, lichtoranje ≤ ${T.corrN}° (sterkere kleur = vaker), groen = gemeten zonder correctie, leeg = geen data. Load = engine load (Load act.).</p>`;
   return h;
 }
 
@@ -2714,12 +2777,14 @@ function matchPull(L, ref) {
    ========================================================= */
 
 /* ---------- HPFP type ---------- */
-const HPFP_TYPES = { gen1: 'Gen 1 HPFP (standaard)', tu: 'B58TU HPFP (upgrade)', aftermarket: 'Aftermarket HPFP (high-flow)' };
+const HPFP_TYPES = { gen1: 'Gen 1 HPFP (standaard)', tu: 'B58TU HPFP (upgrade)', ds25: 'Dorch DS25 (Gen 1)', gauntlet: 'Gauntlet (PRW / Nostrum, Gen 1)', aftermarket: 'Andere aftermarket HPFP (high-flow)' };
 function hpfpInfo(prof) {
   const t = (prof && prof.hpfpType) || 'gen1';
   const map = {
     gen1: { name: HPFP_TYPES.gen1, weak: true, note: 'De Gen 1 HPFP is een bekende beperking bij meer luchtmassa: de pomp kan de vraag dan niet altijd bijhouden.' },
     tu: { name: HPFP_TYPES.tu, weak: false, note: 'Met de B58TU HPFP-upgrade heb je meer capaciteit dan de Gen 1 pomp; een inzakkende raildruk wijst dan eerder op de lagedrukzijde of een zeer hoge vraag.' },
+    ds25: { name: HPFP_TYPES.ds25, weak: false, note: 'De Dorch DS25 levert volgens de fabrikant ±37% meer dan de standaard Gen 1 pomp; kijk bij drukverlies ook naar de lagedrukzijde.' },
+    gauntlet: { name: HPFP_TYPES.gauntlet, weak: false, note: 'De Gauntlet-pomp levert volgens de fabrikant ±68–70% meer dan de standaard Gen 1 pomp; drukverlies wijst dan eerder op de lagedrukzijde.' },
     aftermarket: { name: HPFP_TYPES.aftermarket, weak: false, note: 'Met een aftermarket high-flow HPFP is de hogedrukzijde ruim bemeten; kijk bij drukverlies eerst naar de lagedrukzijde.' }
   };
   return map[t] || map.gen1;
@@ -2843,9 +2908,9 @@ async function knockEvents(scope, cylFilter) {
       const cyl = P[k].cyl; if (cylFilter !== 'all' && +cylFilter !== cyl) return;
       let i = 0;
       while (i < s._n) {
-        if (s[k][i] > T.corrO) { i++; continue; }
+        if (s[k][i] > T.corrN) { i++; continue; }
         let j = i, worst = s[k][i], wi = i;
-        while (j + 1 < s._n && s[k][j + 1] <= T.corrO + 0.01) { j++; if (s[k][j] < worst) { worst = s[k][j]; wi = j; } }
+        while (j + 1 < s._n && s[k][j + 1] <= T.corrN + 0.01) { j++; if (s[k][j] < worst) { worst = s[k][j]; wi = j; } }
         all.push({ id, version: L.rec.version, date: L.rec.logDate, cyl, worst, rpm: isNum(s.rpm[wi]) ? Math.round(s.rpm[wi]) : null, dur: s.time ? (s.time[j] - s.time[i]) : null });
         i = j + 1;
       }
@@ -2865,7 +2930,7 @@ async function knockTimelineHTML(scope, cyl) {
     const es = byLog[l.id].sort((a, b) => a.worst - b.worst);
     return `<details class="acc" style="border-top:1px solid var(--line);padding:8px 0"><summary>${esc(l.version)} <span class="mut small">· ${new Date(l.logDate).toLocaleDateString('nl-NL')} · ${es.length} gebeurtenis(sen)</span></summary><div class="tw" style="margin-top:6px"><table><thead><tr><th>Cil.</th><th class="n">RPM</th><th class="n">Graden</th>${es[0].dur != null ? '<th class="n">Duur</th>' : ''}</tr></thead><tbody>${es.map(e => `<tr><td>${e.cyl}</td><td class="n">${fmtInt(e.rpm)}</td><td class="n" style="color:${e.worst <= T.corrR ? 'var(--bad)' : 'var(--warn)'}"><b>${e.worst.toFixed(2)}°</b></td>${e.dur != null ? `<td class="n">${e.dur.toFixed(2)} s</td>` : ''}</tr>`).join('')}</tbody></table></div></details>`;
   }).join('');
-  h += `<p class="small mut">Een gebeurtenis = een aaneengesloten stuk waarin de klopregeling op die cilinder ≤ ${T.corrO}° terugnam, in de geselecteerde pull van elke log. Zo zie je of het na onderhoud minder wordt of terugkeert.</p>`;
+  h += `<p class="small mut">Een gebeurtenis = een aaneengesloten stuk waarin de klopregeling op die cilinder ≤ ${T.corrN}° terugnam, in de geselecteerde pull van elke log. Zo zie je of het na onderhoud minder wordt of terugkeert.</p>`;
   return h;
 }
 
@@ -2873,7 +2938,7 @@ async function knockTimelineHTML(scope, cyl) {
 const PROF_OPTS = {
   model: ['BMW 340i (F30 sedan)', 'BMW 340i Touring (F31)', 'BMW 340i GT (F34)', 'BMW 440i Coupé (F32)', 'BMW 440i Cabrio (F33)', 'BMW 440i Gran Coupé (F36)', 'BMW M240i (F22/F23)', 'BMW 540i (G30/G31)', 'BMW 740i (G11/G12)'],
   engine: ['B58 Gen 1', 'B58 TU (Gen 2)'],
-  turbo: ['Stock turbo', 'Pure Stage 1', 'Pure Stage 2', 'Pure600'],
+  turbo: ['Stock turbo', 'Pure Stage 1', 'Pure Stage 2', 'Pure600', 'Pure650', 'Pure800', 'Pure900'],
   drive: ['Achterwielaandrijving', 'xDrive (4WD)'],
   transmission: ['ZF 8HP automaat', '6-bak handgeschakeld'],
   tcu: ['Geen (standaard)', 'xHP Stage 1', 'xHP Stage 2', 'xHP Stage 3', 'Andere TCU-flash'],
@@ -2910,18 +2975,18 @@ function modsHTML(p) {
 /* ---------- Fuel flow & demonstrated HPFP capacity (learned from logs) ---------- */
 const PETROL_KG_PER_L = 0.745;
 // Geometric displacement per pump-shaft revolution (sources: HDP5 Evo 0.954 cc/rev, HDP6/B58TU 1.178 cc/rev)
-const HPFP_DISP = { gen1: 0.954, tu: 1.178 };
+const HPFP_DISP = { gen1: 0.954, tu: 1.178, ds25: 0.954 * 1.37, gauntlet: 1.603 }; // Gauntlet: 1.603 cc/rev (Nostrum spec, +68% vs stock → stock ≈ 0.954); DS25: +37% (Dorch)
 function hpfpModel(prof) {
   const t = (prof && prof.hpfpType) || 'gen1';
   const disp = parseFloat(prof.hpfpDisp) > 0 ? parseFloat(prof.hpfpDisp) : HPFP_DISP[t];
   const eff = clamp(parseFloat(prof.hpfpEff) > 0 ? parseFloat(prof.hpfpEff) : 85, 40, 100) / 100;
   if (!disp) return null;
   // pump driven by the camshaft → half crank speed; kg/h at a given engine rpm
-  return { disp, eff, at: rpm => disp * (rpm / 2) * eff * 60 / 1000 * PETROL_KG_PER_L, custom: parseFloat(prof.hpfpDisp) > 0 };
+  const dens = fuelOf(prof).rho; return { disp, eff, at: rpm => disp * (rpm / 2) * eff * 60 / 1000 * dens, custom: parseFloat(prof.hpfpDisp) > 0 };
 }
 function fuelFlowStats(L, pull) {
   if (!pull) return null;
-  const s = pullSlice(L, pull), n = s._n, T = ST.settings.th, st = stoich();
+  const s = pullSlice(L, pull), n = s._n, T = ST.settings.th, st = fuelOf(profileOf(L.rec)).afr; // fuel mass = air ÷ (λ × stoich of the actual blend)
   if (!has(s, 'airmass') || !has(s, 'lambda_act')) return null;
   let basis = null, railMax = -Infinity;
   if (has(s, 'hpfp_act') && has(s, 'hpfp_tgt')) basis = 'target';
@@ -2957,7 +3022,7 @@ async function fuelFlowHTML(L, pull) {
     if (isNum(f.proven) && (!best || f.proven > best.ff)) best = { ff: f.proven, rpm: f.provenRpm, version: r.version, date: r.logDate, basis: f.basis };
     if (f.drop && (!lim || f.drop.ff < lim.ff)) lim = { ff: f.drop.ff, rpm: f.drop.rpm, version: r.version, date: r.logDate };
   }
-  const L_h = kg => (kg / PETROL_KG_PER_L).toFixed(0);
+  const fu = fuelOf(prof), L_h = kg => (kg / fu.rho).toFixed(0);
   const mdl = cur.mdl;
   h += `<div class="kpis"><div class="kpi"><span>Piek deze pull</span><b>${cur.peak.toFixed(1)} kg/h</b><i>≈ ${L_h(cur.peak)} L/h · @ ${fmtInt(cur.peakRpm)} rpm</i></div>`;
   h += `<div class="kpi"><span>Aangetoond zonder drukverlies</span><b>${best ? best.ff.toFixed(1) + ' kg/h' : '—'}</b><i>${best ? `${esc(best.version)} · ${new Date(best.date).toLocaleDateString('nl-NL')}` : 'nog geen log met stabiele raildruk'}</i></div>`;
@@ -2977,8 +3042,78 @@ async function fuelFlowHTML(L, pull) {
   } else if (best) { cls = 'ok'; txt = `Je pomp heeft al minstens ${best.ff.toFixed(1)} kg/h geleverd zonder drukverlies.`; }
   else txt = 'Nog niet te beoordelen.';
   h += `<div class="notice ${cls} small" style="margin:10px 0 0">${txt}</div>`;
-  h += `<p class="small mut" style="margin:8px 0 0">Brandstofstroom = luchtmassa ÷ AFR, over ${used} log(s)${lastHp ? ' sinds je laatste HPFP-onderhoud' : ''}. "Zonder drukverlies" = raildruk ${cur.basis === 'target' ? `binnen ${ST.settings.th.hpfpDropO}% van de target` : 'binnen 8% van zijn hoogste waarde in de pull (target niet gelogd)'}. Afhankelijk van de nauwkeurigheid van MAF en AFR; liters zijn indicatief (${PETROL_KG_PER_L} kg/L). Pompcapaciteit = slagvolume × (toerental ÷ 2, de pomp draait op de nokkenas) × efficiëntie; de capaciteit groeit dus mee met het toerental. Slagvolumes: Gen 1 (HDP5 Evo) 0,954 en B58TU (HDP6) 1,178 cc/omw volgens leveranciersspecificaties; de efficiëntie (standaard 85%) is een aanname. Gemeten drukverlies in je logs gaat altijd vóór het model. Bij een pompwissel: registreer "HPFP" bij Onderhoud.</p></div>`;
+  h += `<p class="small mut" style="margin:8px 0 0">Brandstofstroom = luchtmassa ÷ (λ × stoichiometrische AFR van je brandstof: ${fu.afr.toFixed(2)} bij E${fu.eth}), over ${used} log(s)${lastHp ? ' sinds je laatste HPFP-onderhoud' : ''}. "Zonder drukverlies" = raildruk ${cur.basis === 'target' ? `binnen ${ST.settings.th.hpfpDropO}% van de target` : 'binnen 8% van zijn hoogste waarde in de pull (target niet gelogd)'}. Afhankelijk van de nauwkeurigheid van MAF en AFR; liters zijn indicatief (${PETROL_KG_PER_L} kg/L). Pompcapaciteit = slagvolume × (toerental ÷ 2, de pomp draait op de nokkenas) × efficiëntie; de capaciteit groeit dus mee met het toerental. Slagvolumes: Gen 1 (HDP5 Evo) 0,954 en B58TU (HDP6) 1,178 cc/omw volgens leveranciersspecificaties; de efficiëntie (standaard 85%) is een aanname. Gemeten drukverlies in je logs gaat altijd vóór het model. Bij een pompwissel: registreer "HPFP" bij Onderhoud.</p></div>`;
   return h;
+}
+
+/* ---------- Average of several pulls (e.g. both directions on the same road) ---------- */
+// Cancels most of the effect of road gradient and wind: a 1% slope adds ≈3–4% one way and removes it the other way.
+async function avgPullsHTML(L, pull) {
+  const others = ST.logs.filter(r => r.id !== L.id);
+  if (!others.length) return '';
+  const sel = Array.isArray(L.rec.avgWith) ? L.rec.avgWith.filter(id => recById(id)) : [];
+  let h = `<div class="card"><h3>Gemiddelde van meerdere pulls</h3><p class="small mut" style="margin-top:0">Rij dezelfde pull op hetzelfde stuk weg heen én terug en vink hier de andere log(s) aan. Het gemiddelde haalt het grootste deel van de invloed van helling en wind weg (1% helling scheelt in één richting al ±3–4%).</p><div class="chips" id="avgChips">${others.map(r => `<span class="chip ${sel.includes(r.id) ? 'on' : ''}" data-avg="${r.id}">${esc(r.version)} · ${esc(r.name)}</span>`).join('')}</div>`;
+  if (!sel.length) return h + '</div>';
+  const curves = [];
+  const add = (X, p, label) => { const pw = powerOf(X, p); const m = pw.ok && pw.methods.find(mm => mm.id === 'vdyno'); if (!m) return label + ': geen virtuele dyno mogelijk'; curves.push({ label, pts: m.pts, peak: m.peakHp, pr: m.peakHpRpm, nm: m.peakNm, whp: m.peakWhp, gear: pw.gear, speedCal: m.speedCal }); return null; };
+  const skipped = [];
+  const e0 = add(L, pull, L.rec.version + ' (deze log)'); if (e0) skipped.push(e0);
+  for (const id of sel) { const X = await getLog(id); if (!X) continue; const e = add(X, curPull(X), X.rec.version + ' · ' + X.rec.name); if (e) skipped.push(e); }
+  if (curves.length < 2) return h + `<div class="notice small" style="margin-top:10px">Minimaal twee pulls met een virtuele dyno nodig. ${skipped.map(esc).join('; ')}</div></div>`;
+  const lo = Math.max(...curves.map(c => c.pts[0].rpm)), hi = Math.min(...curves.map(c => c.pts[c.pts.length - 1].rpm));
+  if (hi - lo < 800) return h + `<div class="notice small" style="margin-top:10px">De pulls overlappen te weinig in toerental (${fmtInt(lo)}–${fmtInt(hi)} rpm).</div></div>`;
+  const grid = []; for (let r = Math.ceil(lo / 50) * 50; r <= hi; r += 50) grid.push(r);
+  const ser = k => curves.map(c => rpmSeries(Float64Array.from(c.pts, p => p.rpm), Float64Array.from(c.pts, p => p[k])));
+  const S = { hp: ser('hp'), whp: ser('whp'), nm: ser('nm') };
+  const avg = grid.map(r => ({ rpm: r, hp: mean(S.hp.map(s => interp(s, r))), whp: mean(S.whp.map(s => interp(s, r))), nm: mean(S.nm.map(s => interp(s, r))) }));
+  const pk = avg.reduce((a, b) => b.hp > a.hp ? b : a), tq = avg.reduce((a, b) => b.nm > a.nm ? b : a);
+  // spread between pulls on the common range (median relative difference to the average)
+  const diffs = curves.map((c, ci) => percentile(grid.map((r, gi) => (interp(S.hp[ci], r) - avg[gi].hp) / avg[gi].hp), 0.5));
+  const spread = Math.max(...diffs) - Math.min(...diffs);
+  const gears = [...new Set(curves.map(c => c.gear))];
+  const vers = new Set([L.rec.version, ...sel.map(id => (recById(id) || {}).version)]);
+  h += `<div class="kpis" style="margin-top:12px"><div class="kpi"><span>Gemiddeld motorvermogen</span><b>${fmtInt(pk.hp)} pk</b><i>@ ${fmtInt(pk.rpm)} rpm</i></div><div class="kpi"><span>Gemiddeld wielvermogen</span><b>${fmtInt(pk.whp)} whp</b></div><div class="kpi"><span>Gemiddeld koppel</span><b>${fmtInt(tq.nm)} Nm</b><i>@ ${fmtInt(tq.rpm)} rpm</i></div><div class="kpi"><span>Verschil tussen pulls</span><b>${(spread * 100).toFixed(1)}%</b><i>${spread > 0.04 ? 'groot — helling/wind of andere omstandigheden' : 'klein — consistente metingen'}</i></div></div>
+    <div class="tw" style="margin-top:10px"><table class="small"><thead><tr><th>Pull</th><th>Piek</th><th>t.o.v. gemiddelde</th></tr></thead><tbody>${curves.map((c, i) => `<tr><td>${esc(c.label)}</td><td>${fmtInt(c.peak)} pk @ ${fmtInt(c.pr)}</td><td>${diffs[i] >= 0 ? '+' : ''}${(diffs[i] * 100).toFixed(1)}%</td></tr>`).join('')}</tbody></table></div>
+    <p class="small mut" style="margin:8px 0 0">Gemiddelde over het gemeenschappelijke toerentalbereik ${fmtInt(lo)}–${fmtInt(hi)} rpm (ongecorrigeerd).${gears.length > 1 ? ' Let op: de pulls zijn in verschillende versnellingen gereden.' : ''}${vers.size > 1 ? ' Let op: deze logs hebben verschillende map-versies — middel alleen pulls met dezelfde map.' : ''}${skipped.length ? ' Overgeslagen: ' + skipped.map(esc).join('; ') : ''}</p>`;
+  return h + '</div>';
+}
+function bindAvgPulls(el, L) {
+  $$('[data-avg]', el).forEach(c => c.onclick = async () => { const id = c.dataset.avg; const cur = Array.isArray(L.rec.avgWith) ? L.rec.avgWith.slice() : []; const i = cur.indexOf(id); if (i >= 0) cur.splice(i, 1); else cur.push(id); L.rec.avgWith = cur; await saveRec(L.rec); refresh(); });
+}
+
+
+/* ---------- Hardware capacity: known limits of the parts vs what this log shows ---------- */
+// Published / widely quoted limits (see the in-app source notes). Numbers are wheel horsepower unless stated.
+const TURBO_CAP = {
+  'Stock turbo': { whp: 410, txt: 'standaard Gen 1-turbo: tuners noemen ±470–500 pk motorvermogen als plafond (stage 2+); boven ±5.500 rpm loopt hij leeg' },
+  'Pure Stage 1': { whp: 480, txt: 'Pure Stage 1: ±450–500 whp' },
+  'Pure Stage 2': { whp: 650, txt: 'Pure Stage 2 (Pure800-generatie): 600–700+ whp' },
+  'Pure600': { whp: 550, txt: 'Pure600: fabrikant noemt 550+ whp met ondersteunende modificaties' },
+  'Pure650': { whp: 600, txt: 'Pure650: fabrikant noemt 600+ whp' },
+  'Pure800': { whp: 700, txt: 'Pure800: fabrikant noemt 700+ whp' },
+  'Pure900': { whp: 800, txt: 'Pure900: grote turbo voor gebouwde motoren' }
+};
+const HPFP_CAP = {
+  gen1: { whp: 450, txt: 'standaard Gen 1 HPFP: ±450 whp op benzine, ±420 whp op E30' },
+  tu: { whp: 520, txt: 'B58TU HPFP: ±520–540 whp op benzine — vaak eerder octaan- dan pompbeperkt' },
+  ds25: { whp: 600, txt: 'Dorch DS25: +37% debiet t.o.v. Gen 1 (grens geschat uit het debiet)' },
+  gauntlet: { whp: 700, txt: 'Gauntlet: +68–70% debiet t.o.v. Gen 1 (grens geschat uit het debiet; injectoren worden dan de grens)' }
+};
+function hwCapacityHTML(L, pull) {
+  const pw = powerOf(L, pull); const vd = pw.ok && pw.methods.find(m => m.id === 'vdyno'); if (!vd) return '';
+  const prof = profileOf(L.rec); const rows = [];
+  const bar = (use, o = 0.85, r = 0.95) => { const pct = Math.round(use * 100), col = use >= r ? 'var(--bad)' : use >= o ? 'var(--warn)' : 'var(--ok)'; return `<div style="height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:4px"><div style="height:100%;width:${Math.min(100, pct)}%;background:${col}"></div></div><span class="small mut">${pct}% gebruikt</span>`; };
+  const whp = vd.peakWhp, nm = vd.peakNm;
+  const tc = TURBO_CAP[prof.turbo];
+  if (tc) rows.push([`Turbo — ${esc(prof.turbo)}`, `${fmtInt(whp)} van ±${tc.whp} whp`, bar(whp / tc.whp), tc.txt]);
+  const hc = HPFP_CAP[prof.hpfpType || 'gen1'];
+  if (hc) rows.push([`HPFP — ${esc(HPFP_TYPES[prof.hpfpType || 'gen1'])}`, `${fmtInt(whp)} van ±${hc.whp} whp`, bar(whp / hc.whp), hc.txt + '. De werkelijke marge per toerental staat bij "Brandstofreserve".']);
+  if (/8HP|automaat/i.test(prof.transmission || 'ZF 8HP automaat')) {
+    const flash = prof.tcu && !/^Geen/.test(prof.tcu);
+    rows.push(['Transmissie — ZF 8HP (B58: 8HP50)', `${fmtInt(nm)} Nm vs. ontwerp 500 Nm`, bar(nm / 500, 1.0, 1.3), flash ? `Met ${esc(prof.tcu)} zijn de koppelgrenzen van de TCU aangepast (xHP laat tot 1.000 Nm per versnelling toe). Het ZF-ontwerpkoppel (500 Nm) is conservatief; de bak verdraagt in de praktijk meer, maar olie en adaptaties worden belangrijker.` : 'Het ZF-ontwerpkoppel (500 Nm) is conservatief; oranje = erboven, rood = ruim 30% erboven. Zonder TCU-flash begrenst de standaard TCU op ±550 Nm gerapporteerd koppel. Tunes rapporteren daarom vaak bewust minder koppel dan de motor maakt (zie het verschil met het ECU-koppel). Een TCU-flash (bijv. xHP) past de klemdruk aan het echte koppel aan.']);
+  }
+  if (!rows.length) return '';
+  return `<div class="card"><h3>Hardware-capaciteit</h3><p class="small mut" style="margin-top:0">Jouw gemeten piekwaarden (virtuele dyno) tegenover wat de onderdelen volgens fabrikanten en tuners aankunnen. Richtwaarden, geen harde grenzen: brandstof, map en omstandigheden spelen mee.</p>${rows.map(r => `<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between"><b class="small">${r[0]}</b><span class="small">${r[1]}</span></div>${r[2]}<div class="small mut" style="margin-top:2px">${r[3]}</div></div>`).join('')}</div>`;
 }
 </script>
 </body>
