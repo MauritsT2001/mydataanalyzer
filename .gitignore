@@ -1,0 +1,11 @@
+node_modules/
+shots/
+B58_Log_Analyzer.html
+tools/i18n_runs.json
+.DS_Store
+# eigen logs: alleen lokaal, de repo is openbaar
+realdata/
+# afgeleid van een echte log
+testdata/TEST_real_nogear.csv
+testdata/TEST_SYNTHETIC_raildrop.csv
+testdata/TEST_SYNTHETIC_real_plus_idc.csv
