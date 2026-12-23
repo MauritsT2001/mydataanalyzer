@@ -1,15 +1,13 @@
-import pathlib
-ROOT = pathlib.Path(__file__).resolve().parents[1].as_posix()  # repo root
-ROOT_URI = pathlib.Path(ROOT).as_uri()
-pathlib.Path(ROOT, 'shots').mkdir(exist_ok=True)
+from common import URL, logs, done
 import json
 from playwright.sync_api import sync_playwright
 errs=[]
+LOGS=logs()
 with sync_playwright() as p:
-    b=p.chromium.launch(); pg=b.new_page(viewport={'width':390,'height':844}); pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m: errs.append(m.text) if m.type=='error' else None)
-    pg.goto(ROOT_URI+'/index.html'); pg.wait_for_timeout(500)
+    b=p.chromium.launch(); pg=b.new_page(locale='nl-NL',viewport={'width':390,'height':844}); pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m: errs.append(m.text) if m.type=='error' else None)
+    pg.goto(URL); pg.wait_for_timeout(500)
     pg.evaluate("(async()=>{const p=activeProfile();p.hpfpType='tu';await DB.put('profiles',p);})()")
-    pg.set_input_files('#fileIn',[''+ROOT+'/realdata/real.csv',''+ROOT+'/realdata/v3.csv']); pg.wait_for_selector('#modal.on'); pg.wait_for_timeout(300)
+    pg.set_input_files('#fileIn',LOGS); pg.wait_for_selector('#modal.on'); pg.wait_for_timeout(300)
     print('IMPORT:', pg.inner_text('#sheet')[:1200]); pg.click('#imClose'); pg.wait_for_timeout(300)
     pg.evaluate("setActive(ST.logs.find(l=>l.name==='v3').id)"); pg.wait_for_timeout(300)
     out=pg.evaluate("""(()=>{const L=ST.cache.get(ST.activeId);const p=curPull(L);
@@ -25,4 +23,4 @@ with sync_playwright() as p:
     print('KNOCK EVENTS:', pg.evaluate("knockEvents('active','all').then(e=>e.map(x=>'c'+x.cyl+' '+x.worst+'@'+x.rpm))"))
     print('CMP real->v3:', pg.evaluate("""(async()=>{const A=await getLog(ST.logs.find(l=>l.name==='real').id),B=await getLog(ST.logs.find(l=>l.name==='v3').id);const r=compareTwo(A,curPull(A),B,matchPull(B,curPull(A)));return JSON.stringify({lvl:r.comp.level,reasons:r.comp.reasons.map(x=>x.txt),rows:r.rows.filter(x=>!x.missing).map(x=>[x.m.k,+x.b.toFixed(3),+x.v.toFixed(3),x.verdict])})})()"""))
     b.close()
-print('ERR',errs)
+done(errs)

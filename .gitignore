@@ -9,3 +9,4 @@ realdata/
 testdata/TEST_real_nogear.csv
 testdata/TEST_SYNTHETIC_raildrop.csv
 testdata/TEST_SYNTHETIC_real_plus_idc.csv
+__pycache__/

@@ -192,7 +192,7 @@ function editLog(id) {
     <div class="fg"><label class="f"><span>Datum & tijd</span><input type="datetime-local" id="eDate" value="${local}"></label>
     <label class="f"><span>Brandstof</span><input type="text" id="eFuel" value="${esc(r.fuel)}"></label></div>
     <div class="fg"><label class="f"><span>Omgevingstemp. (°C, handmatig)</span><input type="number" step="0.1" id="eAmb" value="${esc(r.ambientTemp)}" placeholder="optioneel"></label>
-    <label class="f"><span>Voertuigprofiel</span><select id="eProf">${ST.profiles.map(p => `<option value="${p.id}" ${p.id === r.profileId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
+    <label class="f"><span>Voertuigprofiel</span><select id="eProf">${ST.profiles.map(p => `<option value="${p.id}" ${p.id === r.profileId ? 'selected' : ''}>${esc(optLabel(p.name))}</option>`).join('')}</select></label></div>
     <label class="f"><span>Hardwareconfiguratie (bij deze log)</span><textarea id="eHw">${esc(r.hardware)}</textarea></label>
     <label class="f"><span>Notities</span><textarea id="eNotes" placeholder="Bijv. weg, weer, tankvulling, opmerkingen tuner">${esc(r.notes)}</textarea></label>
     <div class="row"><button class="btn ghost" id="eCancel">Annuleren</button><span class="sp"></span><button class="btn pri" id="eSave">Opslaan</button></div>`, el => {
@@ -259,7 +259,7 @@ RENDER.dashboard = async el => {
     const gears = pull ? (isNum(pull.gear) ? pull.gear + (pull.gearEst ? ' (geschat)' : '') : 'onbekend') : '—';
     const pw = powerOf(L, pull);
     h += `<div class="card"><div class="row" style="margin-bottom:10px"><div style="min-width:0;flex:1"><h3 style="margin:0">Actieve log</h3><div style="font-size:19px;font-weight:800">${esc(r.version)}</div><div class="mut small" style="word-break:break-all">${esc(r.fileName)}</div></div>
-      <div style="text-align:right">${badge(sm.overall, sm.overall === 'green' ? 'Geen afwijking' : sm.overall === 'gray' ? 'Niet beoordeelbaar' : sm.overall === 'red' ? `${sm.red} kritiek` : `${sm.orange} aandachtspunt${sm.orange > 1 ? 'en' : ''}`)}</div></div>
+      <div style="text-align:right">${badge(sm.overall, sm.overall === 'green' ? 'Geen afwijking' : sm.overall === 'gray' ? 'Niet beoordeelbaar' : sm.overall === 'red' ? `${sm.red} kritiek` : `${sm.orange} ${sm.orange > 1 ? 'aandachtspunten' : 'aandachtspunt'}`)}</div></div>
       <div class="kpis">
         <div class="kpi"><span>Datum / tijd</span><b style="font-size:15px">${fmtDate(r.logDate)}</b></div>
         <div class="kpi"><span>Datapunten</span><b>${fmtInt(L.rows)}</b><i>${isNum(L.meta.sampleRate) ? L.meta.sampleRate.toFixed(1) + ' Hz · ' + fmt(L.meta.duration, 1) + ' s' : 'geen tijdkolom'}</i></div>

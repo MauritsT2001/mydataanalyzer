@@ -179,8 +179,8 @@ function diagnose(L, pull) {
 function diagSummary(D) {
   const c = D.filter(d => d.sev === 'critical').length, r = D.filter(d => d.sev === 'red').length, o = D.filter(d => d.sev === 'orange').length;
   if (c) return { lvl: 'red', txt: 'Kritiek: vermijd vollast tot dit is nagekeken' };
-  if (r) return { lvl: 'red', txt: `${r} serieus aandachtspunt${r > 1 ? 'en' : ''} — laten nakijken` };
-  if (o) return { lvl: 'orange', txt: `${o} aandachtspunt${o > 1 ? 'en' : ''} om te bespreken of te controleren` };
+  if (r) return { lvl: 'red', txt: `${r} ${r > 1 ? 'serieuze aandachtspunten' : 'serieus aandachtspunt'} — laten nakijken` };
+  if (o) return { lvl: 'orange', txt: `${o} ${o > 1 ? 'aandachtspunten' : 'aandachtspunt'} om te bespreken of te controleren` };
   if (D.some(d=>d.id==='missing'||d.id==='nopull')) return {lvl:'gray',txt:'Onvolledige gegevens'};
   return { lvl: 'green', txt: 'Geen duidelijke afwijkingen gevonden' };
 }

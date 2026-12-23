@@ -103,7 +103,7 @@ async function dynoSheet(L) {
   const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#141418'); g.addColorStop(1, '#0a0a0c'); x.fillStyle = g; x.fillRect(0, 0, W, H);
   x.fillStyle = '#e3121b'; x.fillRect(50, 48, 10, 70);
   x.fillStyle = '#f4f4f5'; x.font = '800 46px -apple-system,Helvetica,Arial,sans-serif'; x.fillText(`${prof.model} · ${prof.engine} · ${prof.turbo}`, 80, 92);
-  x.fillStyle = '#9b9ba6'; x.font = '500 26px -apple-system,Helvetica,Arial,sans-serif'; x.fillText(`${L.rec.version} · ${new Date(L.rec.logDate).toLocaleDateString('nl-NL')} · ${L.rec.fuel || ''}${isNum(pull.gear) ? ' · ' + pull.gear + 'e versnelling' : ''}`, 80, 132);
+  x.fillStyle = '#9b9ba6'; x.font = '500 26px -apple-system,Helvetica,Arial,sans-serif'; x.fillText(`${L.rec.version} · ${new Date(L.rec.logDate).toLocaleDateString('nl-NL')} · ${optLabel(L.rec.fuel || '')}${isNum(pull.gear) ? ' · ' + pull.gear + 'e versnelling' : ''}`, 80, 132);
   const hp = corr ? m0.peakHpC : m0.peakHp, nm = corr ? m0.peakNmC : m0.peakNm;
   const kpi = (lab, val, sub, xx) => { x.fillStyle = '#9b9ba6'; x.font = '600 20px -apple-system,Helvetica,Arial,sans-serif'; x.fillText(lab.toUpperCase(), xx, 190); x.fillStyle = '#ffffff'; x.font = '800 58px -apple-system,Helvetica,Arial,sans-serif'; x.fillText(val, xx, 252); x.fillStyle = '#9b9ba6'; x.font = '500 20px -apple-system,Helvetica,Arial,sans-serif'; x.fillText(sub, xx, 284); };
   kpi('Vermogen (geschat)', `${fmtInt(hp)} pk`, `@ ${fmtInt(m0.peakHpRpm)} rpm · ± ${(m0.unc * 100).toFixed(0)}%`, 80);

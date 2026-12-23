@@ -2,7 +2,7 @@
 
 Instructies voor Claude (Claude Code of claude.ai) bij het verder ontwikkelen van deze app. Lees dit eerst helemaal.
 
-> Huidige versie: **v21**. De broncode van v20/v21 was niet bewaard en is op 23-12-2026 teruggehaald uit de gebouwde `index.html`. Een ongewijzigde build is byte voor byte gelijk aan de live v21. Pas altijd `src/` aan, nooit rechtstreeks de `index.html` in de root.
+> Huidige versie: **v22**. De broncode van v20/v21 was niet bewaard en is op 23-12-2026 teruggehaald uit de gebouwde `index.html`. Een ongewijzigde build was byte voor byte gelijk aan de live v21. Pas altijd `src/` aan, nooit rechtstreeks de `index.html` in de root.
 
 ## Wat dit is
 Een offline Progressive Web App die MHD-datalogs (CSV) van een BMW B58-motor analyseert: herkenning van kolommen, analyse met groen/oranje/rood, diagnose met oorzaken en onderdelen, grafieken, een vermogensschatting (virtuele dyno), vergelijking van logs, tuningvoortgang, records, onderhoudslog en tunerrapporten (PDF/delen).
@@ -62,16 +62,19 @@ npm install                      # chart.js, chartjs-plugin-zoom, hammerjs, acor
 pip install playwright && playwright install chromium
 python3 build.py                 # → B58_Log_Analyzer.html
 cp B58_Log_Analyzer.html index.html
-python3 test_app.py              # moet eindigen met "EXTERNAL REQUESTS: []" en zonder PAGEERROR
+sh tests/run_all.sh              # alle tests tegelijk (±1 min); PYTHON=... kiest een andere Python
+python3 test_app.py              # of los: moet eindigen met "EXTERNAL REQUESTS: []" en zonder PAGEERROR
 python3 tests/smoke_all_tabs.py  # elk tabblad, rapport, geen OVERFLOW, ERR []
 python3 tests/power_and_diagnosis.py
 python3 tests/review_v3_log.py
 python3 tests/migrations_and_averaging.py
+python3 tests/english_ui.py      # geen Nederlands in de Engelse app
+python3 tests/offline.py         # installeren, updaten en openen zonder server
 ```
 Snelle syntaxcheck: `node -e "new Function(require('fs').readFileSync('src/analysis.js','utf8'))"`.
 
 **Release** (altijd alle drie):
-1. Verhoog in `sw.js` de cachenaam: `b58-analyzer-v21` → `v22`. Zonder deze stap krijgt de iPhone de update niet. Verhoog ook het zichtbare versienummer: `<small>v21</small>` in `src/index.html` en `V21` in `fleetHero()` (features2.js).
+1. Verhoog in `sw.js` de cachenaam: `b58-analyzer-v22` → `v23`. Zonder deze stap krijgt de iPhone de update niet. Verhoog ook het zichtbare versienummer: `<small>v22</small>` in `src/index.html` en `V22` in `fleetHero()` (features2.js).
 2. Bouw, kopieer `B58_Log_Analyzer.html` naar `index.html` in de root, commit en push naar `main`.
 3. Controleer na ±1–2 minuten `https://mauritst2001.github.io/mydataanalyzer/sw.js` op de nieuwe versie. De gebruiker opent de app dan één keer online, sluit hem en opent hem opnieuw.
 

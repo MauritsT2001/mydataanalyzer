@@ -3,10 +3,12 @@ from playwright.sync_api import sync_playwright
 R = pathlib.Path(__file__).parent; TD = R / 'testdata'; SH = R / 'shots'; SH.mkdir(exist_ok=True)
 URL = (R / 'B58_Log_Analyzer.html').as_uri()
 errors, requests = [], []
+sys.path.insert(0, str(R / 'tests'))
+from common import neutral
 def shot(page, name, full=False): page.screenshot(path=str(SH / f'{name}.png'), full_page=full)
 with sync_playwright() as p:
     b = p.chromium.launch()
-    ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, accept_downloads=True,
+    ctx = b.new_context(locale='nl-NL', viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, accept_downloads=True,
                         user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1')
     page = ctx.new_page()
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
@@ -16,7 +18,7 @@ with sync_playwright() as p:
     page.goto(URL); page.wait_for_timeout(500)
     shot(page, '01_empty')
     # import two comma logs
-    page.set_input_files('#fileIn', [str(TD / 'TEST_SYNTHETIC_base_2026-11-20 14-05-10.csv'), str(TD / 'TEST_SYNTHETIC_v1_2026-11-28 15-22-40.csv')])
+    page.set_input_files('#fileIn', neutral([('TEST_SYNTHETIC_base_2026-11-20 14-05-10.csv', 'base_2026-11-20 14-05-10.csv'), ('TEST_SYNTHETIC_v1_2026-11-28 15-22-40.csv', 'v1_2026-11-28 15-22-40.csv')]))
     page.wait_for_selector('#modal.on'); page.wait_for_timeout(300); shot(page, '02_import_result')
     print('IMPORT MODAL:', page.inner_text('#sheet')[:900])
     page.click('#imClose'); page.wait_for_timeout(300)
@@ -41,7 +43,7 @@ with sync_playwright() as p:
     page.click('#tabs button[data-p="power"]'); page.wait_for_timeout(400); shot(page, '08_power', True)
     print('POWER:', page.evaluate("(()=>{const L=ST.cache.get(ST.activeId);const pw=powerOf(L,curPull(L));return pw.methods.map(m=>[m.id,Math.round(m.peakHp),Math.round(m.peakWhp),Math.round(m.peakNm),m.unc])})()"))
     # import semicolon + bad
-    page.set_input_files('#fileIn', [str(TD / 'TEST_SYNTHETIC_v2_semicolon.csv'), str(TD / 'not_a_log.csv')])
+    page.set_input_files('#fileIn', neutral([('TEST_SYNTHETIC_v2_semicolon.csv', 'v2_semicolon.csv'), ('not_a_log.csv', 'not_a_log.csv')]))
     page.wait_for_selector('#modal.on'); page.wait_for_timeout(300); shot(page, '09_import_semicolon')
     print('IMPORT2:', page.inner_text('#sheet')[:900])
     page.click('#imEdit'); page.wait_for_timeout(200)
@@ -61,7 +63,7 @@ with sync_playwright() as p:
     print('ORDER2:', page.evaluate('ST.logs.map(l=>l.version)'), 'charts', page.evaluate('ST.charts.progress.length'))
     shot(page, '11_progress', True)
     # reports
-    page.evaluate("window.__printed=0; window.print=()=>{window.__printed++}")
+    page.evaluate("window.__printed=0; window.print=()=>{window.__printed++};0")
     page.evaluate("setActive(ST.logs.find(l=>l.version==='Custom Tune V1').id)"); page.wait_for_timeout(300)
     page.click('#tabs button[data-p="reports"]'); page.wait_for_timeout(300)
     page.click('#rGen'); page.wait_for_selector('#rPrev .repview', timeout=15000); page.wait_for_timeout(300)
@@ -100,7 +102,9 @@ with sync_playwright() as p:
     for pg in ['dashboard', 'analysis', 'diagnose', 'graphs', 'power', 'compare', 'progress', 'reports', 'settings']:
         page.click(f'#tabs button[data-p="{pg}"]'); page.wait_for_timeout(350)
         ow = page.evaluate('document.documentElement.scrollWidth')
-        if ow > 392: print('OVERFLOW', pg, ow)
+        if ow > 392: errors.append(f'OVERFLOW {pg} {ow}')
     b.close()
+errors = [e for e in errors if 'Geen geldige CSV-kop' not in e]  # verwacht: not_a_log.csv
 print('ERRORS:', errors)
 print('EXTERNAL REQUESTS:', requests)
+if errors or requests: sys.exit(1)

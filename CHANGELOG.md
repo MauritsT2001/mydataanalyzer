@@ -1,5 +1,10 @@
 # Changelog
 
+## v22 — Engels, tests en offline (23 dec 2026)
+1. Engels: achtergebleven Nederlandse teksten vertaald, o.a. de uitleg bij correcties per cilinder, "(geschat)" bij de versnelling, "(zekerheid: …)" in het rapport en "KRAP" bij de brandstofreserve. Ook brandstof, software en TCU in kopregels en het rapport.
+2. Meervoud hersteld: "4 point of attentionand" is nu "4 points of attention"; in het Nederlands "serieuze aandachtspunten".
+3. Tests bijgewerkt voor het huidige dashboard en uitgebreid met `tests/english_ui.py` en `tests/offline.py`. Alles tegelijk draaien: `sh tests/run_all.sh`. Zonder `realdata/` gebruiken ze synthetische logs.
+
 ## Broncode hersteld (23 dec 2026, geen wijziging in de app)
 - `src/` teruggehaald uit de gebouwde v21. De build is byte voor byte gelijk aan de live app.
 - Gebouwde app staat in de root; de map `pwa/` en `herstel.py` zijn vervallen.
