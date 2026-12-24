@@ -38,6 +38,7 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as p:
         pg.click(f'#tabs button[data-p="{t}"]'); pg.wait_for_timeout(250)
         check(len(pg.inner_text(f'#p-{t}').strip()) > 20, 'offline tabblad ' + t)
     check(pg.evaluate("Promise.all(['manifest.webmanifest','icon-180.png'].map(f=>caches.match(new URL(f,location).href))).then(a=>a.every(Boolean))"), 'manifest en icoon in cache')
+    check(pg.is_visible('#appVer') and pg.inner_text('#appVer') == 'Versie ' + VER.split('-v')[1], 'versie in Settings gelijk aan sw.js')
     check(not foreign, f'geen externe verzoeken {foreign}')
     b.close()
 done(errs)

@@ -1,5 +1,8 @@
 # Changelog
 
+## v23 — versienummer zichtbaar (24 dec 2026)
+1. Het versienummer staat onderaan Settings, bij "Over". In de kop is het op smalle iPhones verborgen.
+
 ## v22 — Engels, tests en offline (23 dec 2026)
 1. Engels: achtergebleven Nederlandse teksten vertaald, o.a. de uitleg bij correcties per cilinder, "(geschat)" bij de versnelling, "(zekerheid: …)" in het rapport en "KRAP" bij de brandstofreserve. Ook brandstof, software en TCU in kopregels en het rapport.
 2. Meervoud hersteld: "4 point of attentionand" is nu "4 points of attention"; in het Nederlands "serieuze aandachtspunten".
