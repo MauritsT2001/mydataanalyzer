@@ -2,7 +2,7 @@
 
 Instructies voor Claude (Claude Code of claude.ai) bij het verder ontwikkelen van deze app. Lees dit eerst helemaal.
 
-> Huidige versie: **v23**. De broncode van v20/v21 was niet bewaard en is op 23-12-2026 teruggehaald uit de gebouwde `index.html`. Een ongewijzigde build was byte voor byte gelijk aan de live v21. Pas altijd `src/` aan, nooit rechtstreeks de `index.html` in de root.
+> Huidige versie: **v24**. De broncode van v20/v21 was niet bewaard en is op 23-12-2026 teruggehaald uit de gebouwde `index.html`. Een ongewijzigde build was byte voor byte gelijk aan de live v21. Pas altijd `src/` aan, nooit rechtstreeks de `index.html` in de root.
 
 ## Wat dit is
 Een offline Progressive Web App die MHD-datalogs (CSV) van een BMW B58-motor analyseert: herkenning van kolommen, analyse met groen/oranje/rood, diagnose met oorzaken en onderdelen, grafieken, een vermogensschatting (virtuele dyno), vergelijking van logs, tuningvoortgang, records, onderhoudslog en tunerrapporten (PDF/delen).
@@ -69,12 +69,13 @@ python3 tests/power_and_diagnosis.py
 python3 tests/review_v3_log.py
 python3 tests/migrations_and_averaging.py
 python3 tests/english_ui.py      # geen Nederlands in de Engelse app
+python3 tests/gaps_and_fade.py   # gaten in de log, correcties buiten de pull, wegzakkende boost-target
 python3 tests/offline.py         # installeren, updaten en openen zonder server
 ```
 Snelle syntaxcheck: `node -e "new Function(require('fs').readFileSync('src/analysis.js','utf8'))"`.
 
 **Release** (altijd alle drie):
-1. Verhoog in `sw.js` de cachenaam: `b58-analyzer-v23` → `v24`. Zonder deze stap krijgt de iPhone de update niet. Verhoog ook het zichtbare versienummer: `<small>v23</small>` in `src/index.html`; Settings → Over en het dashboard lezen het daaruit via `appVersion()`.
+1. Verhoog in `sw.js` de cachenaam: `b58-analyzer-v24` → `v25`. Zonder deze stap krijgt de iPhone de update niet. Verhoog ook het zichtbare versienummer: `<small>v24</small>` in `src/index.html`; Settings → Over en het dashboard lezen het daaruit via `appVersion()`.
 2. Bouw, kopieer `B58_Log_Analyzer.html` naar `index.html` in de root, commit en push naar `main`.
 3. Controleer na ±1–2 minuten `https://mauritst2001.github.io/mydataanalyzer/sw.js` op de nieuwe versie. De gebruiker opent de app dan één keer online, sluit hem en opent hem opnieuw.
 
@@ -117,6 +118,10 @@ Wijzig je standaardwaarden, voeg dan een migratie toe in `initData()` (ui2.js) e
 - Turbo: Pure600 550+ whp, Pure650 600+, Pure800 700+, Pure Stage 1 ±450–500.
 - Transmissie: ZF-ontwerpwaarde 500 Nm; de standaard B58-TCU grijpt in rond 550 Nm gerapporteerd koppel; xHP staat tot 1000 Nm toe.
 - Brandstof: stoichiometrische AFR is lineair in de massafractie ethanol (benzine 14,7, ethanol 9,0): E5 ≈ 14,4, E10 ≈ 14,1, E30 ≈ 12,9.
+
+- **Gaten in MHD-logs** (`meta.gaps`, parse.js): MHD vult een rij in twee delen. De eerste rij na een gat bevat links nog oude waarden (rpm, snelheid) en rechts al nieuwe. Gebruik die rij nooit.
+- Tijdens het opschakelen zakt de raildruk kort (118–145 bar gezien) terwijl ook de lambda-target sterk arm wordt. Dat hoort bij de korte brandstofonderbreking en valt buiten de pull; niet als HPFP-fout melden.
+- **MHD-logs bevatten het VIN.** Zet nooit een echte log, of een deel ervan met kopregels, in de openbare repo.
 
 ## Werkwijze die goed werkte
 - Test elke wijziging met de echte logs in `realdata/` en kijk naar screenshots op 390 px breed.

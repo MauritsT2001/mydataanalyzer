@@ -13,17 +13,17 @@ function accelTimes(L) {
   const raw = Float64Array.from(d.speed);
   const intOnly = Array.from(raw).every(v => !isNum(v) || Math.abs(v - Math.round(v)) < 1e-6);
   const v = intOnly ? smooth(raw, 3) : raw;
-  const ped = d.pedal || d.throttle;
+  const ped = d.pedal || d.throttle, gaps = new Set(L.meta.gaps || []);
   const cross = (i, target) => { const a = v[i - 1], b = v[i]; return t[i - 1] + (t[i] - t[i - 1]) * (target - a) / ((b - a) || 1); };
   ACCEL_RUNS.forEach(([a, b]) => {
     let best = null;
     for (let i = 1; i < n; i++) {
       const startOk = a === 0 ? (v[i - 1] <= 1 && v[i] > 1) : (v[i - 1] < a && v[i] >= a);
-      if (!startOk) continue;
+      if (!startOk || gaps.has(i) || gaps.has(i - 1)) continue;
       const t0 = a === 0 ? cross(i, 1) : cross(i, a);
       let peak = v[i], ok = true, wotN = 0, tot = 0;
       for (let j = i + 1; j < n; j++) {
-        if (!isNum(v[j])) { ok = false; break; }
+        if (!isNum(v[j]) || gaps.has(j)) { ok = false; break; }   // no timing across missing data
         if (v[j] < peak - 4) { ok = false; break; }            // lifted / braked
         peak = Math.max(peak, v[j]); tot++; if (!ped || ped[j] >= 80) wotN++;
         if (t[j] - t0 > 40) { ok = false; break; }

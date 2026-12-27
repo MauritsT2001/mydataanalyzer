@@ -220,7 +220,13 @@ function parseCSV(text, opts = {}) {
     if (isNum(t0)) for (let i = 0; i < t.length; i++) t[i] -= t0;
     const dur = lastNum(t);
     meta.duration = dur;
-    meta.sampleRate = dur > 0 ? (rows - 1) / dur : NaN;
+    // gaps: the logger lost data. The first row after a gap mixes values from before and after it (MHD fills a row in two parts).
+    const dts = []; for (let i = 1; i < rows; i++) if (t[i] > t[i - 1]) dts.push(t[i] - t[i - 1]);
+    const step = percentile(dts, .5), maxStep = Math.max(.4, 4 * step);
+    meta.gaps = []; let lost = 0;
+    for (let i = 1; i < rows; i++) if (t[i] - t[i - 1] > maxStep) { meta.gaps.push(i); lost += t[i] - t[i - 1] - step; }
+    meta.gapSec = lost;
+    meta.sampleRate = dur > lost ? (rows - 1) / (dur - lost) : NaN;
     if (!(dur > 0)) { delete data.time; meta.timeInvalid = true; }
   }
   // --- gear: estimate when missing ---
@@ -255,12 +261,13 @@ function detectPulls(L, S, prof) {
   const ped = d.pedal || d.throttle; const thr = S.wotPedal || 90;
   const t = d.time;
   const inWot = i => ped ? ped[i] >= thr : (d.load_act ? d.load_act[i] >= 70 : false);
+  const gap0 = new Set(L.meta.gaps || []);
   let i = 0;
   while (i < n) {
-    if (!inWot(i)) { i++; continue; }
+    if (!inWot(i) || gap0.has(i)) { i++; continue; }
     let j = i; let gap = 0;
     while (j + 1 < n) {
-      if ((d.gear && isNum(d.gear[j]) && isNum(d.gear[j+1]) && d.gear[j] !== d.gear[j+1]) ||
+      if (gap0.has(j + 1) || (d.gear && isNum(d.gear[j]) && isNum(d.gear[j+1]) && d.gear[j] !== d.gear[j+1]) ||
           rpm[j+1] < rpm[j]-400 || (t && !(t[j+1]>t[j]))) break;
       if (inWot(j + 1)) { gap = 0; j++; }
       else { gap++; if (gap > 2) break; j++; }

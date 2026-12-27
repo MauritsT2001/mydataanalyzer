@@ -13,6 +13,7 @@ function logQuality(L, pulls) {
     else if (sr >= 5) { score += 12; notes.push(`Samplefrequentie ${sr.toFixed(1)} Hz (matig — korte pieken kunnen gemist worden)`); }
     else { score += 4; notes.push(`Samplefrequentie ${sr.toFixed(1)} Hz (laag — log minder parameters voor hogere resolutie)`); }
   } else notes.push('Geen tijdkolom — tijdsafhankelijke analyses (respons, vermogen via acceleratie) niet mogelijk');
+  if (L.meta.gaps?.length) { score -= 10; notes.push(`${L.meta.gaps.length} gat(en) in de log: samen ${L.meta.gapSec.toFixed(1)} s niet vastgelegd. Een pull wordt daar afgeknipt.`); }
   const best = pulls.find(p => p.best);
   if (best) {
     const span = best.rpmEnd - best.rpmStart;
@@ -55,6 +56,24 @@ function pullStats(L, pull) {
     st.spoolRef = peak;
   }
   return st;
+}
+/** First sample where the spool-up is over: boost has caught up with the target (only below 4000 rpm, otherwise it is not normal spool). */
+function spoolEnd(s, T) {
+  if (!has(s, 'boost_act') || !has(s, 'boost_tgt')) return 0;
+  for (let i = 0; i < s._n && s.rpm[i] < 4000; i++) if (s.boost_tgt[i] > 0.3 && s.boost_tgt[i] - s.boost_act[i] < T.boostUnderO / 2) return i;
+  return 0;
+}
+/** The DME lowers the boost target by more than 25% before 6000 rpm while the pedal stays down (more than a normal taper). */
+function targetFade(s) {
+  if (!has(s, 'boost_tgt') || !has(s, 'pedal')) return null;
+  let pk = -1;
+  for (let i = 0; i < s._n; i++) {
+    if (!isNum(s.boost_tgt[i]) || s.rpm[i] > 6000) continue;
+    if (pk < 0 || s.boost_tgt[i] > s.boost_tgt[pk]) pk = i;
+  }
+  if (pk < 0 || s.boost_tgt[pk] < 0.5) return null;
+  let e = -1; for (let i = pk + 1; i < s._n; i++) if (s.rpm[i] <= 6000 && s.boost_tgt[i] < 0.75 * s.boost_tgt[pk] && (e < 0 || s.boost_tgt[i] < s.boost_tgt[e])) e = i;
+  return e < 0 ? null : { pk, e, from: s.boost_tgt[pk], to: s.boost_tgt[e] };
 }
 function firstNum(a) { for (let i = 0; i < a.length; i++) if (isNum(a[i])) return a[i]; return NaN; }
 
@@ -134,14 +153,21 @@ function analyze(L, pull, S) {
     }
   } else miss('boost', 'Boost target vs actual', 'Boost', [!has(s, 'boost_act') && 'Boost actual', !has(s, 'boost_tgt') && 'Boost target'].filter(Boolean));
 
+  const fade = targetFade(s);
+  if (fade) add({ key: 'target_fade', cat: 'Boost', sev: 'orange', title: 'DME verlaagt de boost-target tijdens vollast', rpm: atRpm(fade.e), measured: boostStr(fade.to), target: `piek ${boostStr(fade.from)}`,
+    extra: `Target daalt ${Math.round((1 - fade.to / fade.from) * 100)}% tussen ${fmtInt(rpm[fade.pk])} en ${fmtInt(rpm[fade.e])} rpm` + (has(s, 'load_req') ? ` · Load req. ${s.load_req[fade.pk].toFixed(0)} → ${s.load_req[fade.e].toFixed(0)} %` : ''),
+    explanation: 'De motor krijgt minder boost omdat de DME minder vraagt, niet omdat de turbo tekortschiet. Een lichte daling bij hoog toerental is normaal; zo veel vóór 6.000 rpm meestal niet. De log bewijst niet welke ingreep dit is. Het vermogen van deze pull is niet het maximum van de map.',
+    causes: ['Tractie- of stabiliteitsregeling', 'Beschermingsfunctie van de DME (temperatuur, klop of brandstof)', 'Een andere stand van de map (map switch)'], tuner: `De boost-target zakt van ${boostStr(fade.from)} naar ${boostStr(fade.to)} bij ±${atRpm(fade.e)} rpm met het pedaal vol ingetrapt. Welke begrenzing grijpt hier in, en is dat bewust?` });
+
   /* ---- WGDC ---- */
+  const sp0 = spoolEnd(s, T); // a closed wastegate and load behind request are normal until the turbo has caught up
   if (has(s, 'wgdc') && rpm.some((r,i)=>r>=T.boostMinRpm && isNum(s.wgdc[i]))) {
     let mi = -1; for (let i = 0; i < n; i++) if (rpm[i] >= T.boostMinRpm && isNum(s.wgdc[i]) && (mi < 0 || s.wgdc[i] > s.wgdc[mi])) mi = i;
     if (mi < 0) mi = 0;
     const v = s.wgdc[mi];
     let cnt = 0; for (let i = 0; i < n; i++) if (rpm[i] >= T.boostMinRpm && s.wgdc[i] >= T.wgdcO) cnt++;
     let bad = 0, badI = -1;
-    for (let i = 0; i < n; i++) { if (rpm[i] < T.boostMinRpm || s.wgdc[i] < T.wgdcO) continue; const under = has(s, 'boost_tgt') && has(s, 'boost_act') && s.boost_tgt[i] - s.boost_act[i] >= T.boostUnderO / 2; if (under || rpm[i] >= 5000) { bad++; if (badI < 0 || s.wgdc[i] > s.wgdc[badI]) badI = i; } }
+    for (let i = 0; i < n; i++) { if (i < sp0 || rpm[i] < T.boostMinRpm || s.wgdc[i] < T.wgdcO) continue; const under = has(s, 'boost_tgt') && has(s, 'boost_act') && s.boost_tgt[i] - s.boost_act[i] >= T.boostUnderO / 2; if (under || rpm[i] >= 5000) { bad++; if (badI < 0 || s.wgdc[i] > s.wgdc[badI]) badI = i; } }
     if (v >= T.wgdcO && !bad) add({ key: 'wgdc_ok', cat: 'Boost', sev: 'green', title: 'WGDC: kort bijna dicht tijdens het opbouwen van druk', rpm: atRpm(mi), measured: `max ${v.toFixed(1)} %`, explanation: `De wastegate stond bij ±${atRpm(mi)} rpm (bijna) dicht terwijl de boost de target haalde. Dat is normaal voor een grotere turbo bij lager toerental. Hoog toerental (≥ 5.000 rpm) en boost onder target — waar een dichte wastegate wél op een grens wijst — komen in deze pull niet samen met hoge WGDC voor.`, causes: [], tuner: '' });
     else if (v >= T.wgdcO) {
       const sev = v >= T.wgdcR ? 'red' : 'orange';
@@ -168,6 +194,15 @@ function analyze(L, pull, S) {
         tuner: `Er zijn timing corrections tot ${worst.v.toFixed(1)}° (cil. ${worst.cyl}, ±${atRpm(worst.i)} rpm). Is dit binnen jouw verwachting voor deze map, of moet de ontsteking in dit gebied worden aangepast?` });
     } else add({ key: 'timing_ok', cat: 'Ontsteking', sev: 'green', title: 'Geen noemenswaardige timing corrections', measured: `slechtste ${Math.min(...per.map(p => p.v)).toFixed(2)}°`, rpm: null, explanation: `Geen correcties ≤ ${T.corrO}° gemeten op ${ck.length} gelogde cilinder(s).` + (() => { const sm = per.filter(p => p.v <= T.corrN).length; return sm ? ` Wel kleine correcties (≤ ${T.corrN}°) op ${sm} cilinder(s) — losse kleine stappen zijn normaal.` : ''; })() + (ck.length < 6 ? ` Let op: ${6 - ck.length} cilinder(s) niet gelogd.` : ''), causes: [], tuner: '' });
     if (ck.length < 6) miss('corr_partial', 'Timing corrections overige cilinders', 'Ontsteking', CYL.filter(c => !ck.includes('cor_cyl' + c)).map(c => `cil. ${c}`));
+    // full throttle outside this pull (e.g. a short piece in the next gear) must not hide a stronger correction
+    const D = L.data, inPull = Math.min(0, ...per.map(p => p.v).filter(isNum)), gapRow = new Set(L.meta.gaps || []); let out = null;
+    if (has(D, 'pedal')) for (let i = 0; i < L.rows; i++) {
+      if ((i >= pull.a && i <= pull.b) || D.pedal[i] < S.wotPedal || gapRow.has(i)) continue;
+      ck.forEach(k => { const v = D[k][i]; if (v <= T.corrO && v < inPull && (!out || v < out.v)) out = { v, i, cyl: P[k].cyl }; });
+    }
+    if (out) { const g = has(D, 'gear') && isNum(D.gear[out.i]) ? `, ${ord(D.gear[out.i])} versn.` : '';
+      add({ key: 'timing_out', cyl: out.cyl, cat: 'Ontsteking', sev: out.v <= T.corrR ? 'red' : 'orange', title: `Sterkere timing correction buiten deze pull (cil. ${out.cyl})`, rpm: isNum(D.rpm[out.i]) ? Math.round(D.rpm[out.i]) : null, measured: `${out.v.toFixed(2)}° op cil. ${out.cyl}${g}`, target: '0°', extra: D.time ? `op ${D.time[out.i].toFixed(1)} s in de log` : undefined,
+        explanation: 'In een ander vollastdeel van dezelfde log, bijvoorbeeld na het opschakelen, regelt de DME de ontsteking sterker terug dan in de beoordeelde pull. Dat deel hoort niet bij deze pull, maar de correctie telt wel mee.', causes: ['Zie timing corrections'], tuner: `Buiten de hoofdpull staat een correctie van ${out.v.toFixed(1)}° op cilinder ${out.cyl}. Wil je dat deel van de log ook bekijken?` }); }
   } else miss('timing_corr', 'Timing corrections', 'Ontsteking', ['Timing corrections per cilinder']);
 
   /* ---- Irregular ignition (spread between cylinders) ---- */
@@ -201,7 +236,7 @@ function analyze(L, pull, S) {
     const tgtOK = has(s, 'lambda_tgt');
     let li = -1, lv = 0, ri = -1, rv = 0, maxL = -Infinity, maxI = 0;
     for (let i = 0; i < n; i++) {
-      const a = s.lambda_act[i]; if (!isNum(a) || rpm[i] < 2500) continue;
+      const a = s.lambda_act[i]; if (!isNum(a) || rpm[i] < 2500 || (has(s, 'boost_act') && s.boost_act[i] < 0.3)) continue; // before boost builds the target itself still moves
       if (a > maxL) { maxL = a; maxI = i; }
       if (tgtOK && isNum(s.lambda_tgt[i])) { const dv = a - s.lambda_tgt[i]; if (dv > lv) { lv = dv; li = i; } if (-dv > rv) { rv = -dv; ri = i; } }
     }
@@ -212,7 +247,7 @@ function analyze(L, pull, S) {
         tuner: `Lambda is bij ±${atRpm(li)} rpm ${lv.toFixed(3)} armer dan target. Klopt de brandstofschaling met de huidige hardware, en is de brandstofdruk hier voldoende?` });
       if (rv >= T.lamRichO) add({ key: 'lambda_rich', cat: 'Brandstof', sev: 'orange', title: 'AFR / lambda rijker dan target', rpm: atRpm(ri), measured: lamStr(s.lambda_act[ri]), target: lamStr(s.lambda_tgt[ri]), extra: `afwijking −${rv.toFixed(3)} λ`,
         explanation: 'Het mengsel is duidelijk rijker dan gevraagd. Niet direct schadelijk, maar wijst op een afwijking in brandstofmodel of luchtmassa.', causes: ['Brandstofmodel/schaling', 'Luchtmassamodel'], tuner: `Lambda ligt bij ±${atRpm(ri)} rpm ${rv.toFixed(3)} rijker dan target. Is dat bewust?` });
-      if (lv < T.lamLeanO && rv < T.lamRichO) add({ key: 'lambda_ok', cat: 'Brandstof', sev: 'green', title: 'AFR / lambda volgt de target', rpm: null, measured: `max. arm +${lv.toFixed(3)} / rijk −${rv.toFixed(3)}`, explanation: 'Afwijkingen blijven binnen de ingestelde grenzen (vanaf 2500 rpm).', causes: [], tuner: '' });
+      if (lv < T.lamLeanO && rv < T.lamRichO) add({ key: 'lambda_ok', cat: 'Brandstof', sev: 'green', title: 'AFR / lambda volgt de target', rpm: null, measured: `max. arm +${lv.toFixed(3)} / rijk −${rv.toFixed(3)}`, explanation: 'Afwijkingen blijven binnen de ingestelde grenzen (vanaf 2500 rpm en 0,3 bar boost).', causes: [], tuner: '' });
     } else {
       if (maxL > T.lamWotMax) add({ key: 'lambda_wot', cat: 'Brandstof', sev: 'orange', title: 'AFR relatief arm onder vollast (geen target gelogd)', rpm: atRpm(maxI), measured: lamStr(maxL), target: `ingestelde grens ${lamStr(T.lamWotMax)}`, explanation: 'Zonder lambda-target kan niet worden bepaald of dit gewenst is. Deze grens is een configureerbare indicatie, geen universele waarde.', causes: ['Gewenste target van de tune', 'Brandstoftoevoer'], tuner: 'Kunnen we Lambda Target meeloggen om de werkelijke afwijking te beoordelen?' });
       miss('lambda_tgt', 'Lambda actual vs target', 'Brandstof', ['Lambda target']);
@@ -291,7 +326,7 @@ function analyze(L, pull, S) {
         let rec = false; for (let k = i + 1; k < Math.min(n, i + 8); k++) if (sm[k] > sm[i] + (runMax - sm[i]) * 0.5) { rec = true; break; } if (rec) { wd = d; wi = i; } } }
     if (wd >= T.loadDropO) add({ key: 'load_dip', cat: 'Motor', sev: 'orange', title: 'Onregelmatige motorbelasting (dip)', rpm: atRpm(wi), measured: sm[wi].toFixed(0) + ' %', extra: `tijdelijke daling ${wd.toFixed(0)}%`, explanation: 'De motorbelasting zakt tijdelijk en herstelt daarna. Dit wijst op een kortstondige ingreep.', causes: ['Koppelbegrenzing', 'Boostregeling (oscillatie)', 'Ontstekingsterugregeling', 'Tractieregeling'], tuner: `Er is een load-dip van ${wd.toFixed(0)}% bij ±${atRpm(wi)} rpm. Wat veroorzaakt deze ingreep?` });
     if (has(s, 'load_req')) {
-      let wi2 = -1, wd2 = 0; const onTgt = i => has(s, 'boost_tgt') && has(s, 'boost_act') && s.boost_act[i] >= s.boost_tgt[i] - T.boostUnderO / 2 && (!has(s, 'throttle') || s.throttle[i] >= T.thrO); for (let i = 0; i < n; i++) { if (rpm[i] < 3000 || !(s.load_req[i] > 10) || onTgt(i)) continue; const d = (s.load_req[i] - s.load_act[i]) / s.load_req[i] * 100; if (d > wd2) { wd2 = d; wi2 = i; } }
+      let wi2 = -1, wd2 = 0; const onTgt = i => has(s, 'boost_tgt') && has(s, 'boost_act') && s.boost_act[i] >= s.boost_tgt[i] - T.boostUnderO / 2 && (!has(s, 'throttle') || s.throttle[i] >= T.thrO); for (let i = 0; i < n; i++) { if (i < sp0 || rpm[i] < 3000 || !(s.load_req[i] > 10) || onTgt(i)) continue; const d = (s.load_req[i] - s.load_act[i]) / s.load_req[i] * 100; if (d > wd2) { wd2 = d; wi2 = i; } }
       if (wd2 >= T.loadDevO) add({ key: 'load_dev', cat: 'Motor', sev: wd2 >= T.loadDevR ? 'red' : 'orange', title: 'Engine load onder requested load', rpm: atRpm(wi2), measured: s.load_act[wi2].toFixed(0) + ' %', target: s.load_req[wi2].toFixed(0) + ' %', extra: `${wd2.toFixed(0)}% onder requested`, explanation: 'De werkelijke motorbelasting blijft achter bij de gevraagde. Meestal gevolg van boost undershoot of begrenzing.', causes: ['Boost undershoot', 'Begrenzing (koppel/temperatuur)'], tuner: `Load blijft ${wd2.toFixed(0)}% onder requested bij ±${atRpm(wi2)} rpm. Is de requested load haalbaar met deze turbo?` });
       else if (wd < T.loadDropO) add({ key: 'load_ok', cat: 'Motor', sev: 'green', title: 'Motorbelasting regelmatig', rpm: null, measured: `max. ${wd2.toFixed(0)}% onder requested (buiten momenten waarop de boost-target al gehaald is)`, explanation: 'Load req. ligt bij een getunede B58 vaak hoger dan wat de boost-target toelaat; zolang de boost op target zit en de gasklep open staat is dat geen afwijking.', causes: [], tuner: '' });
     } else if (wd < T.loadDropO) add({ key: 'load_ok', cat: 'Motor', sev: 'green', title: 'Motorbelasting zonder opvallende dips', rpm: null, measured: `max. dip ${wd.toFixed(0)}%`, explanation: 'Requested load niet gelogd — alleen dips beoordeeld.', causes: [], tuner: '' });
@@ -461,7 +496,7 @@ function estimatePower(L, pull, prof) {
   if (res.methods.length) {
     const reasons = [];
     if (pull.rpmEnd < 5500) reasons.push(`de pull stopt bij ${fmtInt(pull.rpmEnd)} rpm`);
-    if (has(s, 'boost_act') && has(s, 'boost_tgt')) { const ba = mean([s.boost_act[n - 1], s.boost_act[n - 2], s.boost_act[n - 3]]), bt = mean([s.boost_tgt[n - 1], s.boost_tgt[n - 2], s.boost_tgt[n - 3]]); if (bt > 0.2 && ba < 0.85 * bt) reasons.push(`de boost had aan het eind pas ${ba.toFixed(2)} van ${bt.toFixed(2)} bar target bereikt`); }
+    if (has(s, 'boost_act') && has(s, 'boost_tgt')) { const ba = mean([s.boost_act[n - 1], s.boost_act[n - 2], s.boost_act[n - 3]]), bt = mean([s.boost_tgt[n - 1], s.boost_tgt[n - 2], s.boost_tgt[n - 3]]); const fd = targetFade(s); if (fd) reasons.push(`de DME verlaagde de boost-target van ${fd.from.toFixed(2)} naar ${fd.to.toFixed(2)} bar`); else if (bt > 0.2 && ba < 0.85 * bt) reasons.push(`de boost had aan het eind pas ${ba.toFixed(2)} van ${bt.toFixed(2)} bar target bereikt`); }
     if (reasons.length) { res.partial = true; res.notes.unshift(`Dit is NIET het piekvermogen van de auto: ${reasons.join(' en ')}. De getallen gelden alleen voor het gelogde stuk. Log een volledige pull (bijv. 3e versnelling van ±2.500 tot 6.500+ rpm) om het echte maximum te zien.`); }
   }
   // --- weather correction (DIN 70020 / SAE J1349) ---
