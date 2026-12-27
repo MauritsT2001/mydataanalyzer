@@ -171,7 +171,7 @@ const PROF_OPTS = {
   fuel: ['Euro 98 (E5)', 'Euro 95 (E10)', 'Shell V-Power / 100 octaan', 'E85-mix', 'Racebrandstof'],
   software: ['MHD Custom Tune', 'MHD Stage 1 (OTS)', 'MHD Stage 2 (OTS)', 'Bootmod3', 'JB4 (piggyback)', 'Stock software'],
   tireSize: ['255/40 R18', '225/45 R18', '225/50 R17', '255/35 R19', '225/40 R19', '265/35 R18', '275/35 R18', '255/30 R20'],
-  map: ['Stock / Original', 'Base Map van tuner', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Custom Tune V4', 'Custom Tune V5', 'Final Tune']
+  map: ['Stock / Original', 'Base Map van tuner', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Custom Tune V4', 'Custom Tune V5', 'Custom Tune V6', 'Custom Tune V7', 'Custom Tune V8', 'Final Tune']
 };
 const MOD_CHIPS = ['Open downpipe', 'Downpipe met kat', 'High-flow turbo inlet', 'Upgraded charge pipe', 'Upgraded intercooler', 'Ross Racing PCV Vented Kit', 'Ross Racing high-side hose', 'Upgraded intake hose', 'Open luchtfilter / intake', 'Cat-back uitlaat', 'LPFP upgrade', 'Port injection', 'Flex-fuel kit', 'Bougies 1 stap kouder'];
 // legacy free-text values → matching option, so existing profiles land on the right choice
@@ -568,6 +568,7 @@ function counterpoint(d){
   else if(/fuel|lean|trims|banks/.test(d.id))note='Stabiele raildruk pleit tegen een hogedruktekort. Laat beide drukcircuits en de lambdameting onafhankelijk controleren.';
   else if(/heat|egt|cool/.test(d.id))note='Warmtestuwing of een modelwaarde kan het beeld vertekenen. Vergelijk bij gelijke starttemperatuur en controleer de sensoren.';
   else if(d.id==='slip')note='Een andere bandomtrek geeft ook een afwijking. Controleer wielsnelheid en de lock-upstatus met de werkplaats.';
+  else if(d.id==='target_fade')note='Bij gladde weg of een andere stand van de map is dit verwacht gedrag. Zonder foutcodes of een vergelijkbare tweede log is geen storing aan te wijzen.';
   else note='Een korte afwijking bij spool of een koppelbegrenzing bewijst geen lek. Laat target, gasklep, wastegate en begrenzers samen beoordelen.';
   return `<p><b>Tegenargument en controle</b><br>${note}</p>`;
 }

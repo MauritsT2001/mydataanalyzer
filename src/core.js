@@ -79,7 +79,7 @@ const DEFAULT_PROFILE = {
   mass: 1690, cd: 0.29, frontal: 2.2, crr: 0.010, drivetrainLoss: 15, tireSize: '255/40 R18', physVer: 5,
   finalDrive: 2.81, gearRatios: '5.000, 3.200, 2.143, 1.720, 1.314, 1.000, 0.822, 0.640', tireCirc: ''
 };
-const VERSION_PRESETS = ['Stock / Original', 'Base Map', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Custom Tune V4', 'Custom Tune V5', 'Final Tune'];
+const VERSION_PRESETS = ['Stock / Original', 'Base Map', 'Custom Tune V1', 'Custom Tune V2', 'Custom Tune V3', 'Custom Tune V4', 'Custom Tune V5', 'Custom Tune V6', 'Custom Tune V7', 'Custom Tune V8', 'Final Tune'];
 const DEFAULT_SETTINGS = {
   setVer: 2, boostUnit: 'bar', lambdaUnit: 'afr', powerStd: 'din', matchGear: true, stoichAFR: 14.7, wotPedal: 90, minPullSec: 1.5, minPullRpmSpan: 1200,
   boostMode: 'auto', corrSign: 'auto', compareStep: 100,

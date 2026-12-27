@@ -1,5 +1,12 @@
 # Changelog
 
+## v24 — geleerd van drie V6-logs (27 dec 2026)
+1. Gaten in de log worden herkend. Een pull stopt daar, de eerste rij erna (half oud, half nieuw) telt niet mee en acceleratietijden lopen er niet overheen. Eerder gaf zo'n gat een onzinnig vermogen (1.515 pk).
+2. Een sterkere timing correction buiten de beoordeelde pull, bijvoorbeeld na het opschakelen, wordt nu gemeld.
+3. Nieuwe melding als de DME de boost-target vóór 6.000 rpm meer dan 25% verlaagt terwijl het pedaal vol ingetrapt blijft.
+4. Minder valse meldingen tijdens het opbouwen van druk: WGDC en engine load tellen pas mee als de boost de target heeft bereikt, lambda vanaf 0,3 bar boost.
+5. Tuneversies Custom Tune V6 t/m V8 in de keuzelijsten.
+
 ## v23 — versienummer zichtbaar (24 dec 2026)
 1. Het versienummer staat onderaan Settings, bij "Over". In de kop is het op smalle iPhones verborgen.
 
